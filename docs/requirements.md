@@ -1,7 +1,7 @@
 # TinyRag 需求文档
 
-> 版本：v0.1（待确认）  
-> 编写日期：2026-12-03  
+> 版本：v0.2（增加平台管理端测评查看，待确认）  
+> 编写日期：2026-12-04  
 > 项目周期：14 天，按单人每天 4～6 小时估算
 
 ## 1. 项目定位
@@ -14,6 +14,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 - **工作区拥有者**：创建工作区，添加已有账号为成员，上传和删除文档。
 - **工作区成员**：查看有权限的文档，在工作区内提问并查看历史问答。
+- **平台管理员**：通过独立管理端查看各轮 RAG 测评的汇总结果、逐题记录和参与文档快照。
 - **核心场景**：团队上传接口说明、设计文档或操作手册后，成员提出自然语言问题，得到带来源的回答；资料不足时系统明确说明无法从当前文档确定答案。
 
 ### 1.2 成功标准
@@ -27,7 +28,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 | 层次 | 选型 | 职责 |
 | --- | --- | --- |
-| 前端 | React、TypeScript、Vite | 工作区、文档和聊天页面 |
+| 前端 | React、TypeScript、Vite | 工作区、文档、聊天和平台管理端测评页面 |
 | 后端 | Java 21、Spring Boot | HTTP API、权限、任务与业务编排 |
 | 模型接入 | Spring AI | 聊天模型与 Embedding 模型调用 |
 | 数据访问 | MyBatis-Plus | 业务表 CRUD；自定义 Mapper SQL 处理向量写入与检索 |
@@ -88,12 +89,24 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 - 记录检索命中率（Hit@5）、无答案拒答数，并人工核对引用是否指向支持回答的原文。
 - 在 README 中保留一次基线结果及至少一次调整前后对比。目标是有答案题至少 16/20 命中预期依据、无答案题至少 4/5 正确拒答；未达到时记录原因，不改写测试集掩盖问题。
 
+### 3.6 平台管理端测评查看（P0）
+
+- 平台管理员可查看测评运行列表，包含运行名称、工作区、测试集、完成时间、状态、题目数和参与文档数。
+- 可进入单次运行详情，查看 Hit@5、无答案拒答率、引用正确率及与上轮的对比。指标必须同时展示分子、分母或计算口径，避免只有百分比。
+- 可按通过/未通过筛选和搜索逐题结果；每题展示问题、题目类型、预期依据、实际召回、结论及失败说明。
+- 可切换到“参与文档”，查看本轮开始时的文档快照：文档 ID、名称、工作区、版本或内容哈希、分块数及索引时间。文档后续删除或重建不应改写历史运行记录。
+- 管理端接口只允许平台管理员访问；普通用户不能通过直接输入管理端 URL 或调用 API 读取全平台测评数据。
+- 首版管理端只查看已有测评运行及导出报告，不在页面内创建或启动测评。
+
+**验收：**平台管理员能从运行列表进入详情，切换逐题结果和参与文档；普通用户访问同一接口被拒绝；历史运行的文档快照不随当前文档状态变化。
+
 ## 4. 页面与交互
 
 1. **登录/注册页**：完成账号操作并展示可读错误。
 2. **工作区页**：创建、切换工作区；拥有者管理成员。
 3. **文档页**：上传、查看处理状态与失败原因、重试和删除；可预览原文。
 4. **问答页**：会话列表、问题输入、流式回答、引用列表与原文预览。
+5. **平台管理端测评页**：运行列表、指标摘要、逐题筛选、参与文档快照和报告导出。
 
 桌面浏览器为首版主要使用环境；页面需具备基本窄屏适配，不单独开发移动端应用。
 
@@ -103,7 +116,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 | 表 | 关键字段及约束 |
 | --- | --- |
-| `users` | `id`、唯一 `username`、`password_hash`、`created_at` |
+| `users` | `id`、唯一 `username`、`password_hash`、平台角色 `platform_role`、`created_at` |
 | `workspaces` | `id`、`name`、`owner_id`、`created_at` |
 | `workspace_members` | `workspace_id`、`user_id`、`role`；工作区与用户联合唯一 |
 | `documents` | `id`、`workspace_id`、`name`、`sha256`、`storage_path`、`status`、`error_message`；工作区与哈希联合唯一 |
@@ -111,6 +124,9 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `document_chunks` | `id`、`workspace_id`、`document_id`、`chunk_index`、`content`、`source_location`、`embedding`；文档与序号联合唯一 |
 | `conversations` | `id`、`workspace_id`、`user_id`、`title`、`created_at` |
 | `messages` | `id`、`conversation_id`、`role`、`status`、`content`、`references_json`、`created_at` |
+| `evaluation_runs` | `id`、`workspace_id`、`dataset_name`、`status`、`question_count`、`metrics_json`、`model_config_snapshot`、`created_at` |
+| `evaluation_cases` | `id`、`run_id`、`question`、`type`、`expected_source`、`retrieved_sources_json`、`result`、`reason` |
+| `evaluation_run_documents` | `run_id`、`document_id`、`name_snapshot`、`content_hash`、`chunk_count`、`indexed_at`；运行与文档联合唯一 |
 
 向量列的维度必须与实际 Embedding 模型输出一致。`document_chunks` 的向量写入和相似度排序使用自定义 Mapper SQL；其余常规 CRUD 使用 MyBatis-Plus。
 
@@ -128,12 +144,16 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `GET /api/workspaces/{id}/conversations`、`POST /api/workspaces/{id}/conversations` | 会话列表和创建 |
 | `GET /api/workspaces/{id}/conversations/{conversationId}/messages` | 历史消息 |
 | `POST /api/workspaces/{id}/conversations/{conversationId}/messages` | 提问，响应类型为 `text/event-stream` |
+| `GET /api/admin/evaluations`、`GET /api/admin/evaluations/{runId}` | 平台管理员查看测评列表与详情 |
+| `GET /api/admin/evaluations/{runId}/cases`、`GET /api/admin/evaluations/{runId}/documents` | 逐题结果与参与文档快照 |
+| `GET /api/admin/evaluations/{runId}/export` | 导出本轮报告 |
 
 问答 SSE 事件约定为 `start`、`delta`、`references`、`done`、`error`。前端通过 `fetch` 读取 POST 请求的事件流。最终字段和 HTTP 状态码在实现接口时固定，并保留一份可调用的接口示例。
 
 ## 6. 非功能要求
 
 - **安全**：所有工作区资源在服务端鉴权；模型密钥不提交到仓库；上传文件限制大小和类型；日志不记录完整密码、密钥或原始文档正文。
+- **管理端权限**：平台管理员身份由服务端认证，不信任前端角色字段；管理端 API 逐个校验权限，测评结果保留历史快照。
 - **一致性**：处理任务可重试；分块写入幂等；删除或重建文档后不返回旧向量；任务状态与错误原因可追踪。
 - **可维护性**：数据库建表脚本纳入版本管理；配置分离；README 可从空库复现启动和演示流程。
 - **可验证性**：至少覆盖跨工作区访问、重复处理、删除后检索、无答案拒答、模型调用失败这五类关键用例。
@@ -150,7 +170,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | D1～D3 | 项目骨架、模型连通、数据库和 MyBatis-Plus、账号及工作区权限 |
 | D4～D7 | 文档上传、解析切片、向量入库、带工作区过滤的检索；D7 跑通「上传 → 检索」 |
 | D8～D10 | SSE 问答、真实引用、会话历史、任务恢复和删除清理 |
-| D11～D12 | 完整前端流程、固定评测集和一次效果调整 |
+| D11～D12 | 完整前端流程、平台管理端测评查看、固定评测集和一次效果调整 |
 | D13～D14 | 关键用例验证、README、演示数据、架构说明和缓冲修复 |
 
 若 D7 尚未跑通检索，暂停页面美化及 P1 功能，优先完成最短闭环。
