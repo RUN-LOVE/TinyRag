@@ -28,7 +28,7 @@ function Brand() {
 
 function UserCard() {
   const { session, logout } = useDemo()
-  return <div className="user-card"><div className="avatar">{session?.name.slice(0, 1) ?? 'U'}</div><div className="user-meta"><strong>{session?.name}</strong><span>{session?.role === 'admin' ? '平台管理员' : session?.role === 'owner' ? '工作区拥有者' : '团队成员'}</span></div><button className="icon-button" title="退出演示账号" onClick={logout}><LogOut size={17} /></button></div>
+  return <div className="user-card"><div className="avatar">{session?.name.slice(0, 1) ?? 'U'}</div><div className="user-meta"><strong>{session?.name}</strong><span>{session?.role === 'admin' ? '平台管理员' : session?.role === 'owner' ? '工作区拥有者' : '团队成员'}</span></div><button className="icon-button" title="退出登录" onClick={logout}><LogOut size={17} /></button></div>
 }
 
 function AppShell() {
@@ -50,9 +50,9 @@ function AppShell() {
         </>}
         {session?.role === 'admin' && <><div className="sidebar-label label-spaced">管理端</div><NavLink to="/admin/evaluations" className="nav-link"><BarChart3 size={18} /> 测评管理</NavLink></>}
       </div>
-      <div className="sidebar-footer"><div className="demo-caption"><span className="demo-dot" />前端演示数据</div><UserCard /></div>
+      <div className="sidebar-footer"><div className="demo-caption"><span className="demo-dot" />问答功能仍为演示</div><UserCard /></div>
     </aside>
-    <main className="main-area"><div className="topbar"><span>工作空间 / {workspace?.name ?? '总览'}</span><span className="topbar-badge"><Database size={14} /> Mock 模式</span></div><Outlet /></main>
+    <main className="main-area"><div className="topbar"><span>工作空间 / {workspace?.name ?? '总览'}</span><span className="topbar-badge"><Database size={14} /> {location.pathname.endsWith('/chat') ? '问答演示' : '文档已接后端'}</span></div><Outlet /></main>
     <nav className="mobile-nav" aria-label="移动端导航"><NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink>{workspaceId && <><NavLink to={'/workspaces/' + workspaceId + '/documents'}><BookOpenText size={19} /><span>文档</span></NavLink><NavLink to={'/workspaces/' + workspaceId + '/chat'}><MessageSquareText size={19} /><span>问答</span></NavLink></>}{session?.role === 'admin' && <NavLink to="/admin/evaluations"><BarChart3 size={19} /><span>管理端</span></NavLink>}</nav>
   </div>
 }

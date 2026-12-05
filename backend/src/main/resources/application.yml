@@ -1,0 +1,46 @@
+server:
+  port: ${SERVER_PORT:8083}
+logging:
+  level:
+    # MyBatis 的 DEBUG 会打印 SQL 参数，其中可能包含文档正文或凭证摘要。
+    com.tinyrag.db: INFO
+spring:
+  datasource:
+    url: ${TINYRAG_DB_URL:jdbc:postgresql://localhost:5433/tinyrag}
+    username: ${TINYRAG_DB_USER:tinyrag}
+    password: ${TINYRAG_DB_PASSWORD:tinyrag}
+  sql:
+    init:
+      mode: always
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+  kafka:
+    bootstrap-servers: ${TINYRAG_KAFKA_BOOTSTRAP:localhost:9094}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: tinyrag-ingest
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  ai:
+    model:
+      chat: none
+      embedding: ${TINYRAG_SPRING_AI_EMBEDDING:none}
+    openai:
+      api-key: ${TINYRAG_EMBEDDING_API_KEY:unused}
+      base-url: ${TINYRAG_EMBEDDING_BASE_URL:https://api.openai.com}
+      embedding:
+        options:
+          model: ${TINYRAG_EMBEDDING_MODEL:text-embedding-3-small}
+tinyrag:
+  storage-path: ${TINYRAG_STORAGE_PATH:./data/uploads}
+  topic: document-ingest
+  embedding:
+    provider: ${TINYRAG_EMBEDDING_PROVIDER:local}

@@ -10,16 +10,19 @@ export function WorkspacePage() {
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [error, setError] = useState('')
   const filtered = workspaces.filter((workspace) => (workspace.name + workspace.description).toLowerCase().includes(query.toLowerCase()))
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!name.trim()) return
-    const id = createWorkspace(name.trim(), description.trim() || '新的团队知识空间')
-    setCreating(false)
-    setName('')
-    setDescription('')
-    navigate('/workspaces/' + id + '/documents')
+    try {
+      const id = await createWorkspace(name.trim(), description.trim() || '新的团队知识空间')
+      setCreating(false)
+      setName('')
+      setDescription('')
+      navigate('/workspaces/' + id + '/documents')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '创建失败') }
   }
 
   return <div className="page-container">
@@ -30,6 +33,6 @@ export function WorkspacePage() {
       {filtered.length === 0 && <div className="empty-card">没有找到匹配的工作区</div>}
     </div>
     <div className="quick-row"><div><MessageSquareText size={18} /><span>今天想了解什么？进入知识问答，向文档提问。</span></div><button className="text-button" onClick={() => navigate('/workspaces/' + workspaces[0]?.id + '/chat')}>打开问答 <ArrowRight size={16} /></button></div>
-    {creating && <div className="modal-backdrop" onClick={() => setCreating(false)}><div className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-head"><div><h2>新建工作区</h2><p>为团队创建一个独立的文档空间。</p></div><button className="icon-button" onClick={() => setCreating(false)}><X size={19} /></button></div><form onSubmit={submit} className="modal-form"><label>工作区名称<input name="workspaceName" autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：研发团队知识库" maxLength={30} required /></label><label>简介<textarea name="workspaceDescription" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="这个工作区用于整理哪些知识？" rows={3} /></label><div className="modal-actions"><button type="button" className="button outline" onClick={() => setCreating(false)}>取消</button><button type="submit" className="button primary">创建工作区</button></div></form></div></div>}
+    {creating && <div className="modal-backdrop" onClick={() => setCreating(false)}><div className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-head"><div><h2>新建工作区</h2><p>为团队创建一个独立的文档空间。</p></div><button className="icon-button" onClick={() => setCreating(false)}><X size={19} /></button></div><form onSubmit={submit} className="modal-form"><label>工作区名称<input name="workspaceName" autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：研发团队知识库" maxLength={30} required /></label><label>简介<textarea name="workspaceDescription" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="这个工作区用于整理哪些知识？" rows={3} /></label>{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-actions"><button type="button" className="button outline" onClick={() => setCreating(false)}>取消</button><button type="submit" className="button primary">创建工作区</button></div></form></div></div>}
   </div>
 }

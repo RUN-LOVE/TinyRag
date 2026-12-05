@@ -1,37 +1,26 @@
 # TinyRag 前端
 
-React + TypeScript + Vite 构建的 TinyRag 页面骨架。当前阶段使用本地模拟数据展示页面与交互，尚未连接认证、文档处理、RAG 问答或测评后端。
+React + TypeScript + Vite 构建的 TinyRag 工作台。注册登录、工作区和文档管理已接入后端 API；知识问答和管理端测评页面仍为演示交互。
 
 ## 本地运行
 
-需要 Node.js 和 pnpm。
+先按照[项目 README](../README.md)启动 PostgreSQL、Kafka 和后端，再执行：
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-访问终端显示的本地地址。`pnpm build` 执行 TypeScript 检查并生成生产包；`pnpm lint` 检查代码风格。
+Vite 将 `/api` 请求代理到 `http://localhost:8083`。访问终端显示的本地地址，注册账号后即可上传文档。`pnpm build` 会执行 TypeScript 检查并生成生产包。
 
 ## 页面
 
-| 路由 | 内容 |
+| 路由 | 当前实现 |
 | --- | --- |
-| `/login`、`/register` | 演示登录和注册表单 |
-| `/workspaces` | 工作区列表与新建 |
-| `/workspaces/:workspaceId/documents` | 文档列表、上传、状态、详情、删除 |
-| `/workspaces/:workspaceId/chat` | 会话、模拟流式回答和引用预览 |
-| `/admin/evaluations` | 平台管理员测评记录、指标、逐题结果、参与文档 |
+| `/login`、`/register` | 后端注册、登录和退出 |
+| `/workspaces` | 读取和新建工作区 |
+| `/workspaces/:workspaceId/documents` | 上传、状态轮询、失败重试和删除 |
+| `/workspaces/:workspaceId/chat` | 模拟问答与引用，尚未连接检索接口 |
+| `/admin/evaluations` | 演示页面，尚未连接管理端接口 |
 
-登录页提供团队账号和平台管理员两个演示入口。模拟数据保存在浏览器 `localStorage`，可以清除站点数据恢复初始状态。演示登录仅供页面验证，不能作为真实鉴权；后端接入时服务端必须校验平台管理员和工作区权限。
-
-## 目录
-
-- `src/pages/`：各业务页面
-- `src/demo/fixtures.ts`：初始演示数据
-- `src/demo/DemoProvider.tsx`：演示状态和交互
-- `src/types.ts`：前端数据类型
-- `src/App.tsx`：路由、普通工作台布局和管理端布局
-- `src/index.css`：页面样式与响应式规则
-
-后端接入时，以统一 API 层替换 `src/demo/` 中的数据操作。测评接口和历史文档快照的约定见 [需求文档](../docs/requirements.md)。
+登录令牌保存在浏览器 `sessionStorage`；关闭浏览器会清除本地令牌。文档列表每 2 秒刷新一次，用于显示异步处理状态。

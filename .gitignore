@@ -1,0 +1,11 @@
+.m2/
+backend/target/
+backend/data/
+frontend/node_modules/
+frontend/dist/
+.env
+.env.*
+!.env.example
+.idea/
+*.iml
+*.log

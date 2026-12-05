@@ -1,6 +1,7 @@
 export type UserRole = 'admin' | 'owner' | 'member'
 
 export interface DemoSession {
+  id?: string
   name: string
   email: string
   role: UserRole
@@ -15,7 +16,7 @@ export interface Workspace {
   accent: string
 }
 
-export type DocumentStatus = 'READY' | 'PROCESSING' | 'FAILED'
+export type DocumentStatus = 'PENDING' | 'READY' | 'PROCESSING' | 'FAILED'
 
 export interface KnowledgeDocument {
   id: string

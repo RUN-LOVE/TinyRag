@@ -1,66 +1,153 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { initialConversations, initialDocuments, initialWorkspaces } from './fixtures'
-import type { ChatMessage, Conversation, DemoSession, KnowledgeDocument, UserRole, Workspace } from '../types'
+import { initialConversations } from './fixtures'
+import { api, getToken, setToken } from '../api'
+import type { ChatMessage, Conversation, DemoSession, KnowledgeDocument, Workspace } from '../types'
 import { DemoContext } from './context'
 
-const STORAGE_PREFIX = 'tinyrag-demo-v1-'
+type RemoteSession = DemoSession & { token: string }
+type RemoteWorkspace = { id: string; name: string; description: string; memberCount: number }
+type RemoteDocument = {
+  id: string
+  workspaceId: string
+  name: string
+  kind: KnowledgeDocument['kind']
+  sizeBytes: number
+  status: KnowledgeDocument['status']
+  chunks: number
+  errorMessage?: string
+  uploadedAt: string
+}
 
-function load<T>(key: string, fallback: T): T {
-  try {
-    const value = localStorage.getItem(STORAGE_PREFIX + key)
-    return value ? JSON.parse(value) as T : fallback
-  } catch {
-    return fallback
+const SESSION_KEY = 'tinyrag-session'
+const DOCUMENT_REFRESH_MS = 2000
+const documentDescription = {
+  PENDING: '等待异步处理',
+  PROCESSING: '等待异步处理',
+  READY: '解析与向量化已完成',
+  FAILED: '处理失败',
+}
+
+function displayDocument(row: RemoteDocument): KnowledgeDocument {
+  const size = row.sizeBytes >= 1024 * 1024
+    ? `${(row.sizeBytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.ceil(row.sizeBytes / 1024))} KB`
+  const uploadedAt = row.uploadedAt === '刚刚' ? '刚刚' : new Date(row.uploadedAt).toLocaleString()
+
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    kind: row.kind,
+    size,
+    status: row.status,
+    chunks: row.chunks,
+    uploadedAt,
+    description: row.errorMessage || documentDescription[row.status],
   }
 }
 
+function displayWorkspace(row: RemoteWorkspace): Workspace {
+  return { ...row, updatedAt: '最近', accent: 'blue' }
+}
+
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<DemoSession | null>(() => load('session', null))
-  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => load('workspaces', initialWorkspaces))
-  const [documents, setDocuments] = useState<KnowledgeDocument[]>(() => load('documents', initialDocuments))
-  const [conversations, setConversations] = useState<Conversation[]>(() => load('conversations', initialConversations))
-
-  useEffect(() => { localStorage.setItem(STORAGE_PREFIX + 'session', JSON.stringify(session)) }, [session])
-  useEffect(() => { localStorage.setItem(STORAGE_PREFIX + 'workspaces', JSON.stringify(workspaces)) }, [workspaces])
-  useEffect(() => { localStorage.setItem(STORAGE_PREFIX + 'documents', JSON.stringify(documents)) }, [documents])
-  useEffect(() => { localStorage.setItem(STORAGE_PREFIX + 'conversations', JSON.stringify(conversations)) }, [conversations])
-
-  function login(role: UserRole, name: string) {
-    setSession({ role, name, email: role === 'admin' ? 'admin@tinyrag.dev' : 'demo@tinyrag.dev' })
-  }
-
-  function logout() { setSession(null) }
-
-  function createWorkspace(name: string, description: string) {
-    const id = crypto.randomUUID()
-    setWorkspaces((current) => [{ id, name, description, memberCount: 1, updatedAt: '刚刚', accent: 'blue' }, ...current])
-    return id
-  }
-
-  function finishDocument(documentId: string, chunkCount = 12) {
-    window.setTimeout(() => {
-      setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, status: 'READY', chunks: chunkCount, description: '演示索引已就绪，真实解析将在后端接入后运行。' } : document))
-    }, 2200)
-  }
-
-  function uploadDocument(workspaceId: string, file: File) {
-    const kind = file.name.toLowerCase().endsWith('.pdf') ? 'PDF' : file.name.toLowerCase().endsWith('.md') ? 'MD' : 'TXT'
-    const id = crypto.randomUUID()
-    const document: KnowledgeDocument = {
-      id, workspaceId, name: file.name, kind,
-      size: file.size >= 1024 * 1024 ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.ceil(file.size / 1024)) + ' KB',
-      status: 'PROCESSING', chunks: 0, uploadedAt: '刚刚', description: '演示处理中，尚未调用真实解析和向量化服务。',
+  const [session, setSession] = useState<DemoSession | null>(() => {
+    if (!getToken()) return null
+    try {
+      return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null') as DemoSession | null
+    } catch {
+      return null
     }
-    setDocuments((current) => [document, ...current])
-    finishDocument(id, Math.max(4, Math.ceil(file.size / 5000)))
+  })
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>([])
+  const [conversations, setConversations] = useState<Conversation[]>(initialConversations)
+
+  async function refreshWorkspaceData() {
+    const rows = await api<RemoteWorkspace[]>('/workspaces')
+    setWorkspaces(rows.map(displayWorkspace))
+    const groups = await Promise.all(
+      rows.map((row) => api<RemoteDocument[]>(`/workspaces/${row.id}/documents`)),
+    )
+    setDocuments(groups.flat().map(displayDocument))
   }
 
-  function retryDocument(documentId: string) {
-    setDocuments((current) => current.map((document) => document.id === documentId ? { ...document, status: 'PROCESSING', description: '演示重新处理中。' } : document))
-    finishDocument(documentId)
+  useEffect(() => {
+    if (!session || !getToken()) return
+    // 本地会话只用来恢复界面，后端会再次校验登录凭证。
+    void api<DemoSession>('/auth/me')
+      .then((user) => {
+        setSession(user)
+        return refreshWorkspaceData()
+      })
+      .catch(() => logout())
+
+    // 保留上次加载的数据。短暂的轮询失败会在下一次刷新时重试。
+    const timer = window.setInterval(() => {
+      void refreshWorkspaceData().catch(() => undefined)
+    }, DOCUMENT_REFRESH_MS)
+    return () => window.clearInterval(timer)
+    // 仅在登录用户变更时重新建立轮询。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id])
+
+  async function login(email: string, password: string, registerName?: string) {
+    const authPath = registerName ? '/auth/register' : '/auth/login'
+    const credentials = registerName ? { name: registerName, email, password } : { email, password }
+    const result = await api<RemoteSession>(authPath, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    })
+    setToken(result.token)
+    const user: DemoSession = { id: result.id, name: result.name, email: result.email, role: result.role }
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(user))
+    setSession(user)
+    await refreshWorkspaceData()
+    return user
   }
 
-  function deleteDocument(documentId: string) { setDocuments((current) => current.filter((document) => document.id !== documentId)) }
+  function logout() {
+    // 先发出带凭证的撤销请求，本地会话即时清除。
+    if (getToken()) {
+      void api('/auth/logout', { method: 'POST' }).catch(() => undefined)
+    }
+    setToken(null)
+    sessionStorage.removeItem(SESSION_KEY)
+    setSession(null)
+    setWorkspaces([])
+    setDocuments([])
+  }
+
+  async function createWorkspace(name: string, description: string) {
+    const row = await api<RemoteWorkspace>('/workspaces', { method: 'POST', body: JSON.stringify({ name, description }) })
+    setWorkspaces((current) => [displayWorkspace(row), ...current])
+    return row.id
+  }
+
+  async function uploadDocument(workspaceId: string, file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    const row = await api<RemoteDocument>(`/workspaces/${workspaceId}/documents`, {
+      method: 'POST',
+      body: form,
+    })
+    // 重复上传会返回已有文档，按 ID 替换当前列表项。
+    setDocuments((current) => [displayDocument(row), ...current.filter((item) => item.id !== row.id)])
+  }
+
+  async function retryDocument(documentId: string) {
+    const row = documents.find((item) => item.id === documentId)
+    if (!row) return
+    await api(`/workspaces/${row.workspaceId}/documents/${documentId}/retry`, { method: 'POST' })
+    await refreshWorkspaceData()
+  }
+
+  async function deleteDocument(documentId: string) {
+    const row = documents.find((item) => item.id === documentId)
+    if (!row) return
+    await api(`/workspaces/${row.workspaceId}/documents/${documentId}`, { method: 'DELETE' })
+    setDocuments((current) => current.filter((document) => document.id !== documentId))
+  }
 
   function createConversation(workspaceId: string) {
     const id = crypto.randomUUID()
