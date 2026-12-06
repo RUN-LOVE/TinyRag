@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   UNIQUE (document_id,chunk_index)
 );
 
+-- 新旧库统一增加模型标识。旧记录没有来源信息，保留 NULL。
+ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding_model text;
+
 CREATE TABLE IF NOT EXISTS ingest_outbox (
   id varchar(36) PRIMARY KEY,
   document_id varchar(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,

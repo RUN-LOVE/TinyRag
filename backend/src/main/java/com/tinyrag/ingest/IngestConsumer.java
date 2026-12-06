@@ -2,7 +2,7 @@ package com.tinyrag.ingest;
 
 import com.tinyrag.db.DocumentMapper;
 import com.tinyrag.db.DocumentRow;
-import com.tinyrag.ingest.ChunkPersistence.EmbeddedChunk;
+import com.tinyrag.ingest.DocumentVectorizer.VectorizedDocument;
 import org.apache.tika.Tika;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,17 +23,17 @@ public class IngestConsumer {
 
     private final DocumentMapper documents;
     private final ChunkPersistence persistence;
-    private final EmbeddingService embeddings;
+    private final DocumentVectorizer vectorizer;
     private final Path storageRoot;
 
     public IngestConsumer(
             DocumentMapper documents,
             ChunkPersistence persistence,
-            EmbeddingService embeddings,
+            DocumentVectorizer vectorizer,
             @Value("${tinyrag.storage-path}") String storagePath) {
         this.documents = documents;
         this.persistence = persistence;
-        this.embeddings = embeddings;
+        this.vectorizer = vectorizer;
         this.storageRoot = Path.of(storagePath).toAbsolutePath().normalize();
     }
 
@@ -79,18 +79,25 @@ public class IngestConsumer {
 
             stage = "向量化";
             long embeddingStartedAt = System.nanoTime();
-            List<EmbeddedChunk> embeddedChunks = new ArrayList<>(chunks.size());
-            for (String chunk : chunks) {
-                float[] vector = embeddings.embed(chunk);
-                embeddedChunks.add(new EmbeddedChunk(chunk, vectorLiteral(vector)));
-            }
-            log.debug("向量化完成 documentId={} chunkCount={} elapsedMs={}",
-                    documentId, embeddedChunks.size(), elapsedMillis(embeddingStartedAt));
+            VectorizedDocument vectorized = vectorizer.vectorize(chunks);
+            log.debug("向量化完成 documentId={} model={} dimensions={} chunkCount={} elapsedMs={}",
+                    documentId, vectorized.modelId(), vectorized.dimensions(),
+                    vectorized.chunks().size(), elapsedMillis(embeddingStartedAt));
 
             stage = "写入数据库";
-            persistence.replace(document, embeddedChunks);
-            log.info("文档处理完成 documentId={} workspaceId={} chunkCount={} elapsedMs={}",
-                    documentId, document.workspaceId, embeddedChunks.size(), elapsedMillis(startedAt));
+            persistence.replace(document, vectorized);
+            log.info("文档处理完成 documentId={} workspaceId={} model={} dimensions={} chunkCount={} elapsedMs={}",
+                    documentId, document.workspaceId, vectorized.modelId(), vectorized.dimensions(),
+                    vectorized.chunks().size(), elapsedMillis(startedAt));
+        } catch (EmbeddingQuotaExceededException exception) {
+            log.warn("文档向量化受模型额度限制 documentId={} workspaceId={} providerCode={} elapsedMs={}",
+                    documentId, document.workspaceId, EmbeddingQuotaExceededException.FREE_TIER_ONLY,
+                    elapsedMillis(startedAt));
+            documents.failed(documentId, exception.getMessage());
+        } catch (InvalidEmbeddingException exception) {
+            log.warn("文档向量验证失败 documentId={} workspaceId={} reason={} elapsedMs={}",
+                    documentId, document.workspaceId, exception.getMessage(), elapsedMillis(startedAt));
+            documents.failed(documentId, exception.getMessage());
         } catch (Exception exception) {
             // 第三方异常可能包含请求正文或响应内容，只记录阶段和异常类型。
             log.error("文档处理失败 documentId={} workspaceId={} stage={} errorType={} elapsedMs={}",
@@ -116,23 +123,6 @@ public class IngestConsumer {
             start = end - CHUNK_OVERLAP;
         }
         return chunks;
-    }
-
-    private static String vectorLiteral(float[] values) {
-        if (values.length == 0) {
-            throw new IllegalArgumentException("Embedding 模型返回空向量");
-        }
-        StringBuilder result = new StringBuilder("[");
-        for (int i = 0; i < values.length; i++) {
-            if (!Float.isFinite(values[i])) {
-                throw new IllegalArgumentException("Embedding 模型返回无效数值");
-            }
-            if (i > 0) {
-                result.append(',');
-            }
-            result.append(values[i]);
-        }
-        return result.append(']').toString();
     }
 
     private static long elapsedMillis(long startedAt) {

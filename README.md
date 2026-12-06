@@ -30,7 +30,13 @@ pnpm --dir .\frontend dev
 
 打开前端地址，注册账号后会自动创建「我的知识库」，上传 TXT、Markdown 或文本型 PDF。文档先显示 `PENDING`，再变为 `PROCESSING` 和 `READY`；失败时显示原因并可重试。单文件上限 10 MB，扫描 PDF 的 OCR 尚未实现。
 
-默认 `TINYRAG_EMBEDDING_PROVIDER=local` 使用确定性本地向量，只供验证异步处理链路，不代表真实语义检索效果。要接真实 OpenAI 兼容 Embedding 服务，在 `.env` 中把 `TINYRAG_EMBEDDING_PROVIDER` 和 `TINYRAG_SPRING_AI_EMBEDDING` 都改为 `openai`，填入 `TINYRAG_EMBEDDING_API_KEY`；使用其他兼容服务时，再填写对应的 `TINYRAG_EMBEDDING_BASE_URL` 和 `TINYRAG_EMBEDDING_MODEL`。重启后端后生效；此前用本地向量处理的文档需删除并重新上传。
+## 文档向量化
+
+默认 `TINYRAG_EMBEDDING_PROVIDER=local` 生成 64 维测试向量，只用来验证异步处理链路。接真实 OpenAI 兼容服务时，在 `.env` 中将 `TINYRAG_EMBEDDING_PROVIDER` 和 `TINYRAG_SPRING_AI_EMBEDDING` 都改为 `openai`，填入 `TINYRAG_EMBEDDING_API_KEY`。使用其他兼容服务时，填写对应的 `TINYRAG_EMBEDDING_BASE_URL`、`TINYRAG_EMBEDDING_PATH`、`TINYRAG_EMBEDDING_MODEL` 和 `TINYRAG_EMBEDDING_REQUEST_DIMENSIONS`。`TINYRAG_EMBEDDING_DIMENSIONS` 用于校验返回向量的维度，设为 `0` 可自动识别。重启后端后生效。
+
+后端默认每批发送 16 个分块，可通过 `TINYRAG_EMBEDDING_BATCH_SIZE` 调整。`TINYRAG_EMBEDDING_DIMENSIONS` 大于 0 时校验固定维度。设为 0 时按每篇文档首条向量的维度校验后续分块。此配置只做校验。
+
+分块原文、文档与工作区 ID、序号、模型标识和 `vector` 类型的向量存于 PostgreSQL 的 `document_chunks`。可用 `vector_dims(embedding)` 查看实际维度。所有分块写入成功后，文档才更新为 `READY`。已有分块的模型标识保留为空，切换模型只影响新任务。已处理的旧文档需要删除并重新上传，才能用当前模型重新生成向量。
 
 后端启动时自动读取项目根目录的 `.env`，包括在 IDEA 中直接运行 `TinyRagApplication`。系统环境变量优先于 `.env`。`.env.example` 是可提交的无密钥模板，真实 `.env` 已被 Git 忽略。当前尚未实现用户在网页中配置个人 Key；这里的 Key 仅供后端文档向量化使用。
 

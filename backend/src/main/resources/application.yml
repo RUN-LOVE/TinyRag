@@ -4,6 +4,8 @@ logging:
   level:
     # MyBatis 的 DEBUG 会打印 SQL 参数，其中可能包含文档正文或凭证摘要。
     com.tinyrag.db: INFO
+    # 重试监听器会打印第三方响应正文。业务层记录可安全显示的失败原因。
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: ERROR
 spring:
   datasource:
     url: ${TINYRAG_DB_URL:jdbc:postgresql://localhost:5433/tinyrag}
@@ -37,10 +39,14 @@ spring:
       api-key: ${TINYRAG_EMBEDDING_API_KEY:unused}
       base-url: ${TINYRAG_EMBEDDING_BASE_URL:https://api.openai.com}
       embedding:
+        embeddings-path: ${TINYRAG_EMBEDDING_PATH:/v1/embeddings}
         options:
           model: ${TINYRAG_EMBEDDING_MODEL:text-embedding-3-small}
+          dimensions: ${TINYRAG_EMBEDDING_REQUEST_DIMENSIONS:1024}
 tinyrag:
   storage-path: ${TINYRAG_STORAGE_PATH:./data/uploads}
   topic: document-ingest
   embedding:
     provider: ${TINYRAG_EMBEDDING_PROVIDER:local}
+    batch-size: ${TINYRAG_EMBEDDING_BATCH_SIZE:16}
+    expected-dimensions: ${TINYRAG_EMBEDDING_DIMENSIONS:0}
