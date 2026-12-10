@@ -1,7 +1,7 @@
 # TinyRag 需求文档
 
-> 版本：v0.4（文档处理改为 Kafka 异步链路）  
-> 更新日期：2026-12-04  
+> 版本：v0.5（混合检索与 WebSocket 问答）  
+> 更新日期：2026-12-06  
 > 项目周期：核心链路 14 天；新增能力预计再需 5～7 天，按单人每天 4～6 小时估算
 
 ## 1. 项目定位
@@ -35,13 +35,13 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | 数据库 | PostgreSQL + pgvector | 业务数据、处理任务、文档分块与向量 |
 | 异步处理 | Kafka，首版单 Topic、单分区、单 broker | 上传后投递文档任务，由消费者解析、切片并向量化 |
 | 限流 | Redis + Lua | 用户与系统模型的分布式请求限流 |
-| 流式通信 | HTTP SSE | 逐步返回回答、引用和结束状态 |
+| 流式通信 | WebSocket | 逐步返回回答、引用和结束状态 |
 | 文件存储 | 本地目录 | 保存上传的原始文件 |
 | 运行环境 | Docker Compose | 启动 PostgreSQL 和 Kafka；前后端按 README 本地运行 |
 
 数据库访问统一通过 MyBatis-Plus Mapper。Spring AI 仅用于模型调用，不采用其基于 `JdbcTemplate` 的 `PgVectorStore`。模型名称、接口地址、密钥及 Embedding 维度通过配置提供；首日确定一组实际可调用的聊天与 Embedding 模型，并用真实返回值校验向量维度。
 
-首版采用 pgvector 精确相似度检索。数据量和评测结果证明需要近似索引时，再考虑 HNSW；不在首版承诺性能提升。
+首版采用 pgvector 精确 KNN 召回，再通过 BM25 重排候选。数据量和评测结果证明需要近似索引时，再考虑 HNSW。
 
 ## 3. 功能需求
 
@@ -68,10 +68,10 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 ### 3.3 检索与问答（P0）
 
-- 用户在指定工作区提问。后端验证成员资格，将问题转为向量，仅在该工作区的 `READY` 文档分块中检索，默认取相关性最高的 5 个片段。
+- 用户在指定工作区提问。后端验证成员资格，将问题转为向量，只在该工作区模型与维度一致的 `READY` 分块中召回前 30 个候选，再用 BM25 重排，最多选择 5 个分块。
 - 生成回答时只把本次检索到的片段作为文档依据。回答应标出引用编号；引用列表由后端根据真实命中的分块生成，包含文档名、页码或标题、原文片段。后端校验引用编号，不展示模型虚构的来源。
 - 没有足够相关资料时，回答“当前知识库没有足够依据”，不编造来源。
-- 回答通过 SSE 返回，前端逐步展示正文；完成时返回引用列表和结束事件，失败时返回明确的错误状态。
+- 回答通过 WebSocket 返回，前端逐步展示正文。完成时返回引用列表和结束事件，失败时返回错误事件。
 - 用户可打开引用预览原文；文档预览也需要再次验证工作区权限。
 
 **验收：**一条有答案的问题能得到可打开的真实引用；一条无答案的问题不显示虚构引用；两个工作区放入相似但内容不同的文档时，回答只使用当前工作区的资料。
@@ -179,7 +179,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `POST /api/workspaces/{id}/documents/{documentId}/retry` | 失败后重试 |
 | `GET /api/workspaces/{id}/conversations`、`POST /api/workspaces/{id}/conversations` | 会话列表和创建 |
 | `GET /api/workspaces/{id}/conversations/{conversationId}/messages` | 历史消息 |
-| `POST /api/workspaces/{id}/conversations/{conversationId}/messages` | 提问，响应类型为 `text/event-stream` |
+| `/ws/chat` | 登录用户提问，流式返回回答和引用 |
 | `GET /api/admin/evaluations`、`GET /api/admin/evaluations/{runId}` | 平台管理员查看测评列表与详情 |
 | `GET /api/admin/evaluations/{runId}/cases`、`GET /api/admin/evaluations/{runId}/documents` | 逐题结果与参与文档快照 |
 | `GET /api/admin/evaluations/{runId}/export` | 导出本轮报告 |
@@ -188,7 +188,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `GET /api/me/credits`、`GET /api/me/credit-ledger` | 查询余额和个人账单 |
 | `POST /api/admin/credits/grants`、`PUT /api/admin/model-prices/{id}` | 管理员发放演示额度与配置价格 |
 
-问答 SSE 事件约定为 `start`、`delta`、`references`、`done`、`error`。前端通过 `fetch` 读取 POST 请求的事件流。最终字段和 HTTP 状态码在实现接口时固定，并保留一份可调用的接口示例。
+问答 WebSocket 首帧包含 `token`、`workspaceId` 和 `question`。服务端通过 JSON 发送 `delta`、`references`、`done` 或 `error`。客户端可关闭连接停止输出。
 
 ## 6. 非功能要求
 
@@ -203,15 +203,15 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 ## 7. 本期不做
 
-扫描件 OCR、Word 解析、大文件分片与断点续传、Kafka 多分区和多 broker、MinIO、多模型热切换、真实支付与充值、提现、发票、WebSocket 断线续传、混合检索与重排序、公开分享链接及移动端应用。后续扩展须先证明首版链路和评测结果稳定。
+扫描件 OCR、Word 解析、大文件分片与断点续传、Kafka 多分区和多 broker、MinIO、多模型热切换、真实支付与充值、提现、发票、WebSocket 断线续传、公开分享链接及移动端应用。后续扩展须先证明首版链路和评测结果稳定。
 
 ## 8. 两周里程碑
 
 | 时间 | 必须完成的结果 |
 | --- | --- |
 | D1～D3 | 项目骨架、模型连通、数据库和 MyBatis-Plus、账号及工作区权限 |
-| D4～D7 | 文档上传、Kafka 异步解析切片、向量入库、带工作区过滤的检索；D7 跑通「上传 → 检索」 |
-| D8～D10 | SSE 问答、真实引用、会话历史、任务恢复和删除清理 |
+| D4～D7 | 文档上传、Kafka 异步解析切片、向量入库、工作区内 KNN 召回和 BM25 重排 |
+| D8～D10 | WebSocket 问答、真实引用、会话历史、任务恢复和删除清理 |
 | D11～D12 | 完整前端流程、平台管理端测评查看、固定评测集和一次效果调整 |
 | D13～D14 | 关键用例验证、README、演示数据、架构说明和缓冲修复 |
 | D15～D19/21（新增 P1） | 个人 Key 管理、系统额度账本、Redis 限流、账单页面及故障用例 |

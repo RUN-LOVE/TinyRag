@@ -1,7 +1,5 @@
 package com.tinyrag.auth;
 
-import com.tinyrag.db.TokenMapper;
-import com.tinyrag.db.UserMapper;
 import com.tinyrag.db.UserRow;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -17,12 +15,10 @@ import java.io.IOException;
 public class AuthFilter extends OncePerRequestFilter {
     public static final String USER = "tinyrag.user";
     public static final String TOKEN_HASH = "tinyrag.tokenHash";
-    private final TokenMapper tokens;
-    private final UserMapper users;
+    private final AuthService auth;
 
-    public AuthFilter(TokenMapper tokens, UserMapper users) {
-        this.tokens = tokens;
-        this.users = users;
+    public AuthFilter(AuthService auth) {
+        this.auth = auth;
     }
 
     @Override
@@ -39,8 +35,7 @@ public class AuthFilter extends OncePerRequestFilter {
         if (bearer != null && bearer.startsWith("Bearer ")) {
             // Mapper 只返回尚未过期的会话。Controller 从请求属性拿到已验证的用户。
             String hash = AuthService.sha256(bearer.substring(7));
-            String userId = tokens.findUserId(hash);
-            UserRow user = userId == null ? null : users.selectById(userId);
+            UserRow user = auth.findSessionUser(hash);
             if (user != null) {
                 request.setAttribute(USER, user);
                 request.setAttribute(TOKEN_HASH, hash);

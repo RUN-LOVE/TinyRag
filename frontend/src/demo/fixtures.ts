@@ -1,4 +1,4 @@
-import type { Conversation, EvaluationRun, KnowledgeDocument, Workspace } from '../types'
+import type { EvaluationRun, KnowledgeDocument, Workspace } from '../types'
 
 export const initialWorkspaces: Workspace[] = [
   { id: 'product', name: '产品研发知识库', description: '产品规范、接口文档与研发流程集中管理', memberCount: 8, updatedAt: '今天 10:42', accent: 'blue' },
@@ -13,21 +13,6 @@ export const initialDocuments: KnowledgeDocument[] = [
   { id: 'doc-4', workspaceId: 'product', name: '系统部署手册.pdf', kind: 'PDF', size: '3.1 MB', status: 'PROCESSING', chunks: 0, uploadedAt: '今天 11:08', description: '正在生成演示索引。' },
   { id: 'doc-5', workspaceId: 'platform', name: '服务部署清单.md', kind: 'MD', size: '74 KB', status: 'READY', chunks: 12, uploadedAt: '昨天 14:20', description: '平台服务的部署前检查项。' },
   { id: 'doc-6', workspaceId: 'design', name: '设计系统组件说明.pdf', kind: 'PDF', size: '1.8 MB', status: 'READY', chunks: 26, uploadedAt: '12 月 1 日', description: '设计 token 与组件使用规范。' },
-]
-
-export const initialConversations: Conversation[] = [
-  {
-    id: 'conversation-1', workspaceId: 'product', title: '文档上传后的处理流程', updatedAt: '今天 10:48',
-    messages: [
-      { id: 'message-1', role: 'user', content: '上传文档后，系统会如何处理？', createdAt: '10:46' },
-      { id: 'message-2', role: 'assistant', content: '上传成功后，文档先进入待处理状态。后台任务依次提取正文、按段落切片、调用 Embedding 模型生成向量，再写入 PostgreSQL。处理完成后状态更新为可用，失败时会记录原因并支持重试。', createdAt: '10:48', references: [
-        { documentName: 'TinyRag 产品需求文档.pdf', location: '第 3 页 · 文档上传与处理', excerpt: '后台任务完成文本提取、按段落切片、Embedding 计算和向量入库。' },
-        { documentName: '检索策略说明.txt', location: '第 2 段', excerpt: '文档处理状态包括待处理、处理中、可用与失败，失败后允许重试。' },
-      ] },
-    ],
-  },
-  { id: 'conversation-2', workspaceId: 'product', title: '工作区权限如何隔离', updatedAt: '昨天 16:20', messages: [] },
-  { id: 'conversation-3', workspaceId: 'platform', title: '服务部署前检查', updatedAt: '昨天 14:30', messages: [] },
 ]
 
 export const evaluationRuns: EvaluationRun[] = [

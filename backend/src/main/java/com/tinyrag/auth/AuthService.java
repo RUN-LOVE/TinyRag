@@ -80,6 +80,12 @@ public class AuthService {
         tokens.delete(tokenHash);
     }
 
+    public UserRow findSessionUser(String tokenHash) {
+        // 两种传输方式共用数据库的过期时间和注销检查。
+        String userId = tokens.findUserId(tokenHash);
+        return userId == null ? null : users.selectById(userId);
+    }
+
     private Session issueSession(UserRow user) {
         byte[] randomBytes = new byte[SESSION_TOKEN_BYTES];
         random.nextBytes(randomBytes);

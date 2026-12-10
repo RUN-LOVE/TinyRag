@@ -2,9 +2,9 @@
 
 TinyRag 是面向小型研发团队的文档问答系统。项目需求、数据模型与两周里程碑见 [需求文档](docs/requirements.md)。
 
-当前本地开发版已接入真实的注册登录、工作区、文档上传和 Kafka 异步处理。上传成功后后端保存文件及投递记录；后台将文档任务发到单分区 Kafka Topic，消费者使用 Tika 提取文本、切片、向量化并写入 PostgreSQL/pgvector。问答和平台管理端页面仍使用前端演示逻辑，尚未接入后端。
+TinyRag 支持注册登录、工作区、文档上传和 Kafka 异步处理。消费者使用 Tika 解析文档，再将分块和向量写入 PostgreSQL/pgvector。用户可以通过 WebSocket 提问并查看分块引用。平台管理端测评目前为演示页面。
 
-## 启动登录和上传链路
+## 本地启动
 
 需要 Java 21+、Maven、Docker 和 pnpm。首次使用时，在项目根目录 `D:\CODE\paismart\TinyRag` 复制配置模板：
 
@@ -38,7 +38,17 @@ pnpm --dir .\frontend dev
 
 分块原文、文档与工作区 ID、序号、模型标识和 `vector` 类型的向量存于 PostgreSQL 的 `document_chunks`。可用 `vector_dims(embedding)` 查看实际维度。所有分块写入成功后，文档才更新为 `READY`。已有分块的模型标识保留为空，切换模型只影响新任务。已处理的旧文档需要删除并重新上传，才能用当前模型重新生成向量。
 
-后端启动时自动读取项目根目录的 `.env`，包括在 IDEA 中直接运行 `TinyRagApplication`。系统环境变量优先于 `.env`。`.env.example` 是可提交的无密钥模板，真实 `.env` 已被 Git 忽略。当前尚未实现用户在网页中配置个人 Key；这里的 Key 仅供后端文档向量化使用。
+后端启动时自动读取项目根目录的 `.env`，包括在 IDEA 中直接运行 `TinyRagApplication`。系统环境变量优先于 `.env`。`.env.example` 是可提交的无密钥模板，真实 `.env` 已被 Git 忽略。
+
+## 知识库问答
+
+在 `.env` 设置 `TINYRAG_CHAT_PROVIDER=openai`，填写供应商支持的 `TINYRAG_CHAT_MODEL`，再重启后端。聊天与 Embedding 可共用 Key 和 Base URL。两者分开时配置 `TINYRAG_CHAT_API_KEY` 和 `TINYRAG_CHAT_BASE_URL`。如果 Base URL 已包含 `/v1`，将 `TINYRAG_CHAT_PATH` 改成 `/chat/completions`。
+
+- **召回**。pgvector 按余弦距离精确取前 30 个候选，只搜索当前工作区已就绪且与问题向量模型、维度一致的分块。
+- **重排**。对候选计算 BM25，保留小部分向量相似度作为排序信号，最多交给模型 5 段原文。没有合格候选时直接返回资料不足。
+- **流式回答**。`/ws/chat` 首帧接收 `token`、`workspaceId` 和 `question`。服务端发送 `delta`、`references`、`done` 或 `error`。关闭连接可以停止生成。引用返回真实分块及其顺序号。
+
+问答页会话当前保存在前端内存。采用真实语义检索前，需用相同的真实 Embedding 模型重新处理旧的本地测试文档。开发代理默认连 `http://localhost:8083`。使用其他端口时，可设 `TINYRAG_DEV_BACKEND` 并将前端地址加入 `TINYRAG_CHAT_ALLOWED_ORIGINS`。
 
 目前的 Compose Kafka 为开发用单 broker、单分区、单副本。`acks=all` 在该配置下不提供跨 broker 的副本保障。
 

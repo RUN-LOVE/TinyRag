@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 
 -- 新旧库统一增加模型标识。旧记录没有来源信息，保留 NULL。
 ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding_model text;
+CREATE INDEX IF NOT EXISTS ix_document_chunks_workspace_model ON document_chunks(workspace_id, embedding_model);
 
 CREATE TABLE IF NOT EXISTS ingest_outbox (
   id varchar(36) PRIMARY KEY,

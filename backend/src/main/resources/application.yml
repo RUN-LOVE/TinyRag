@@ -33,7 +33,7 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
   ai:
     model:
-      chat: none
+      chat: ${TINYRAG_CHAT_PROVIDER:none}
       embedding: ${TINYRAG_SPRING_AI_EMBEDDING:none}
     openai:
       api-key: ${TINYRAG_EMBEDDING_API_KEY:unused}
@@ -43,6 +43,13 @@ spring:
         options:
           model: ${TINYRAG_EMBEDDING_MODEL:text-embedding-3-small}
           dimensions: ${TINYRAG_EMBEDDING_REQUEST_DIMENSIONS:1024}
+      chat:
+        api-key: ${TINYRAG_CHAT_API_KEY:${TINYRAG_EMBEDDING_API_KEY:unused}}
+        base-url: ${TINYRAG_CHAT_BASE_URL:${TINYRAG_EMBEDDING_BASE_URL:https://api.openai.com}}
+        completions-path: ${TINYRAG_CHAT_PATH:/v1/chat/completions}
+        options:
+          model: ${TINYRAG_CHAT_MODEL:gpt-4o-mini}
+          max-tokens: 1024
 tinyrag:
   storage-path: ${TINYRAG_STORAGE_PATH:./data/uploads}
   topic: document-ingest
@@ -50,3 +57,5 @@ tinyrag:
     provider: ${TINYRAG_EMBEDDING_PROVIDER:local}
     batch-size: ${TINYRAG_EMBEDDING_BATCH_SIZE:16}
     expected-dimensions: ${TINYRAG_EMBEDDING_DIMENSIONS:0}
+  chat:
+    allowed-origins: ${TINYRAG_CHAT_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

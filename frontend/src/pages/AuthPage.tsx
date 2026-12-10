@@ -45,7 +45,6 @@ export function AuthPage({ register = false }: { register?: boolean }) {
         <button className="button primary auth-submit" type="submit" disabled={busy}>{busy ? '请稍候…' : register ? '创建账号' : '进入工作区'} <ArrowRight size={17} /></button>
       </form>
       <p className="auth-switch">{register ? '已有账号？' : '还没有账号？'} <Link to={register ? '/login' : '/register'}>{register ? '返回登录' : '立即注册'}</Link></p>
-      <div className="auth-demo-note">账号与文档已连接后端；知识问答和管理端页面仍在开发中。</div>
     </div></div>
   </div>
 }

@@ -31,6 +31,8 @@ export interface KnowledgeDocument {
 }
 
 export interface ChatReference {
+  number: number
+  documentId: string
   documentName: string
   location: string
   excerpt: string

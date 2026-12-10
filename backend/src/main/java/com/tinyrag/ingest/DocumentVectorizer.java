@@ -65,6 +65,10 @@ public class DocumentVectorizer {
         return new VectorizedDocument(embeddings.modelId(), dimensions, List.copyOf(vectorized));
     }
 
+    public String modelId() {
+        return embeddings.modelId();
+    }
+
     private static String vectorLiteral(float[] values) {
         StringJoiner literal = new StringJoiner(",", "[", "]");
         boolean nonZero = false;

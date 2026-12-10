@@ -1,6 +1,6 @@
 # TinyRag 前端
 
-React + TypeScript + Vite 构建的 TinyRag 工作台。注册登录、工作区和文档管理已接入后端 API；知识问答和管理端测评页面仍为演示交互。
+React + TypeScript + Vite 构建的 TinyRag 工作台。注册登录、工作区和文档管理已接入后端 API，知识问答使用 WebSocket。管理端测评目前为演示页面。
 
 ## 本地运行
 
@@ -20,7 +20,7 @@ Vite 将 `/api` 请求代理到 `http://localhost:8083`。访问终端显示的�
 | `/login`、`/register` | 后端注册、登录和退出 |
 | `/workspaces` | 读取和新建工作区 |
 | `/workspaces/:workspaceId/documents` | 上传、状态轮询、失败重试和删除 |
-| `/workspaces/:workspaceId/chat` | 模拟问答与引用，尚未连接检索接口 |
+| `/workspaces/:workspaceId/chat` | 混合检索、流式问答和分块引用。会话保存在当前页面应用状态中 |
 | `/admin/evaluations` | 演示页面，尚未连接管理端接口 |
 
 登录令牌保存在浏览器 `sessionStorage`；关闭浏览器会清除本地令牌。文档列表每 2 秒刷新一次，用于显示异步处理状态。

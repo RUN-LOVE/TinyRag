@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { initialConversations } from './fixtures'
 import { api, getToken, setToken } from '../api'
 import type { ChatMessage, Conversation, DemoSession, KnowledgeDocument, Workspace } from '../types'
 import { DemoContext } from './context'
@@ -61,7 +60,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   })
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([])
-  const [conversations, setConversations] = useState<Conversation[]>(initialConversations)
+  const [conversations, setConversations] = useState<Conversation[]>([])
 
   async function refreshWorkspaceData() {
     const rows = await api<RemoteWorkspace[]>('/workspaces')
@@ -116,6 +115,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setSession(null)
     setWorkspaces([])
     setDocuments([])
+    setConversations([])
   }
 
   async function createWorkspace(name: string, description: string) {
