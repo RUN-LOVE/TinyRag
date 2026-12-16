@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, getToken, setToken } from '../api'
-import type { ChatMessage, Conversation, DemoSession, KnowledgeDocument, Workspace } from '../types'
+import type { DemoSession, KnowledgeDocument, Workspace } from '../types'
 import { DemoContext } from './context'
 
 type RemoteSession = DemoSession & { token: string }
-type RemoteWorkspace = { id: string; name: string; description: string; memberCount: number }
+type RemoteWorkspace = Omit<Workspace, 'updatedAt' | 'accent'>
 type RemoteDocument = {
   id: string
   workspaceId: string
@@ -60,7 +60,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   })
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([])
-  const [conversations, setConversations] = useState<Conversation[]>([])
 
   async function refreshWorkspaceData() {
     const rows = await api<RemoteWorkspace[]>('/workspaces')
@@ -115,7 +114,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setSession(null)
     setWorkspaces([])
     setDocuments([])
-    setConversations([])
   }
 
   async function createWorkspace(name: string, description: string) {
@@ -149,28 +147,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setDocuments((current) => current.filter((document) => document.id !== documentId))
   }
 
-  function createConversation(workspaceId: string) {
-    const id = crypto.randomUUID()
-    setConversations((current) => [{ id, workspaceId, title: '新对话', updatedAt: '刚刚', messages: [] }, ...current])
-    return id
-  }
-
-  function appendMessage(conversationId: string, message: ChatMessage) {
-    setConversations((current) => current.map((conversation) => conversation.id === conversationId ? {
-      ...conversation,
-      title: conversation.messages.length === 0 && message.role === 'user' ? message.content.slice(0, 20) : conversation.title,
-      updatedAt: '刚刚', messages: [...conversation.messages, message],
-    } : conversation))
-  }
-
-  function updateMessage(conversationId: string, messageId: string, content: string, references?: ChatMessage['references']) {
-    setConversations((current) => current.map((conversation) => conversation.id === conversationId ? {
-      ...conversation,
-      updatedAt: '刚刚',
-      messages: conversation.messages.map((message) => message.id === messageId ? { ...message, content, ...(references ? { references } : {}) } : message),
-    } : conversation))
-  }
-
-  return <DemoContext.Provider value={{ session, workspaces, documents, conversations, login, logout, createWorkspace, uploadDocument, retryDocument, deleteDocument, createConversation, appendMessage, updateMessage }}>{children}</DemoContext.Provider>
+  return (
+    <DemoContext.Provider value={{
+      session, workspaces, documents, login, logout, createWorkspace,
+      uploadDocument, retryDocument, deleteDocument,
+    }}>
+      {children}
+    </DemoContext.Provider>
+  )
 }
 

@@ -32,20 +32,19 @@ class HybridSearchService {
         this.ranker = ranker;
     }
 
-    List<ChunkCandidate> search(String workspaceId, String userId, String question) {
+    boolean hasSources(String workspaceId, String userId) {
         // 先验权限，再向外部模型发送提问。SQL 召回时再次验证成员关系。
         if (workspaces.memberCount(workspaceId, userId) == 0) {
             throw new ChatRequestException("工作区不存在或没有访问权限。");
         }
-        if (!chunks.hasSearchableChunks(workspaceId, vectorizer.modelId())) {
-            log.debug("当前模型无可检索分块 workspaceId={} model={}", workspaceId, vectorizer.modelId());
-            return List.of();
-        }
+        return chunks.hasSearchableChunks(workspaceId, vectorizer.modelId());
+    }
 
+    List<ChunkCandidate> search(String workspaceId, String userId, String question) {
         long startedAt = System.nanoTime();
         VectorizedDocument query;
         try {
-            query = vectorizer.vectorize(List.of(question));
+            query = vectorizer.vectorizeQuery(question);
         } catch (RuntimeException exception) {
             log.warn("问题向量化失败 workspaceId={} model={} errorType={}",
                     workspaceId, vectorizer.modelId(), exception.getClass().getSimpleName());

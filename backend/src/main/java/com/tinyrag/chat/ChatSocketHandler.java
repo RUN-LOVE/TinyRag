@@ -15,11 +15,13 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
@@ -29,19 +31,21 @@ import java.util.regex.Pattern;
 class ChatSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(ChatSocketHandler.class);
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
-    private static final Pattern WORKSPACE_ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+    private static final Pattern RECORD_ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     static final int MAX_MESSAGE_BYTES = 16_384;
     private static final int MAX_QUESTION_LENGTH = 2_000;
     private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(60);
 
     private final AuthService auth;
     private final RagChatService chat;
+    private final ChatHistory history;
     private final ObjectMapper json;
     private final Map<String, Disposable.Swap> active = new ConcurrentHashMap<>();
 
-    ChatSocketHandler(AuthService auth, RagChatService chat, ObjectMapper json) {
+    ChatSocketHandler(AuthService auth, RagChatService chat, ChatHistory history, ObjectMapper json) {
         this.auth = auth;
         this.chat = chat;
+        this.history = history;
         this.json = json;
     }
 
@@ -60,8 +64,10 @@ class ChatSocketHandler extends TextWebSocketHandler {
         // 浏览器无法为握手设置 Authorization，令牌随首帧发送，避免出现在 URL 中。
         Disposable stream = Flux.defer(() -> authorizeAndAnswer(readQuestion(message), session.getId()))
                 .subscribeOn(Schedulers.boundedElastic())
-                .timeout(RESPONSE_TIMEOUT)
-                .onErrorResume(failure -> Flux.just(errorEvent(session.getId(), failure)))
+                .onErrorResume(failure -> {
+                    log.warn("知识库问答失败 sessionId={} errorType={}", session.getId(), failure.getClass().getSimpleName());
+                    return Flux.just(ChatEvent.error(errorMessage(failure)));
+                })
                 .publishOn(Schedulers.boundedElastic(), 16)
                 .subscribe(
                         event -> send(socket, event),
@@ -83,14 +89,17 @@ class ChatSocketHandler extends TextWebSocketHandler {
             if (request == null || request.token() == null || !TOKEN.matcher(request.token()).matches()) {
                 throw new ChatRequestException("请重新登录后提问。");
             }
-            if (request.workspaceId() == null || !WORKSPACE_ID.matcher(request.workspaceId()).matches()) {
+            if (request.workspaceId() == null || !RECORD_ID.matcher(request.workspaceId()).matches()) {
                 throw new ChatRequestException("工作区无效。");
+            }
+            if (request.conversationId() != null && !RECORD_ID.matcher(request.conversationId()).matches()) {
+                throw new ChatRequestException("会话无效。");
             }
             String question = request.question() == null ? "" : request.question().strip();
             if (question.isEmpty() || question.length() > MAX_QUESTION_LENGTH) {
                 throw new ChatRequestException("请输入 1 至 2000 个字符的问题。");
             }
-            return new Question(request.token(), request.workspaceId(), question);
+            return new Question(request.token(), request.workspaceId(), request.conversationId(), question);
         } catch (JsonProcessingException exception) {
             throw new ChatRequestException("问答请求格式不正确。");
         }
@@ -102,20 +111,60 @@ class ChatSocketHandler extends TextWebSocketHandler {
             throw new ChatRequestException("登录已过期，请重新登录。");
         }
         log.info("开始知识库问答 sessionId={} workspaceId={} userId={}", sessionId, request.workspaceId(), user.id);
-        return chat.answer(request.workspaceId(), user.id, request.question())
+        // 用回合作为流的资源。报错和断连走不同的结束状态，均保留已提交的问题。
+        return Flux.usingWhen(
+                        Mono.fromCallable(() -> history.start(request.workspaceId(), user.id, request.conversationId(), request.question())),
+                        turn -> streamTurn(turn, user.id),
+                        turn -> Mono.empty(),
+                        (turn, failure) -> persistEndState(turn, () -> history.fail(turn, errorMessage(failure))),
+                        turn -> persistEndState(turn, () -> history.stop(turn)))
                 .doOnComplete(() -> log.info("知识库问答完成 sessionId={} workspaceId={}", sessionId, request.workspaceId()));
     }
 
-    private ChatEvent errorEvent(String sessionId, Throwable failure) {
-        log.warn("知识库问答失败 sessionId={} errorType={}", sessionId, failure.getClass().getSimpleName());
+    private Flux<ChatEvent> streamTurn(ChatHistory.Turn turn, String userId) {
+        TurnDraft draft = new TurnDraft();
+        Flux<ChatEvent> output = chat.answer(userId, turn)
+                .timeout(RESPONSE_TIMEOUT)
+                .concatMap(event -> appendOrSave(turn, draft, event));
+        return Flux.concat(Flux.just(ChatEvent.accepted(turn)), output);
+    }
+
+    private Flux<ChatEvent> appendOrSave(ChatHistory.Turn turn, TurnDraft draft, ChatEvent event) {
+        return switch (event.type()) {
+            case "delta" -> {
+                draft.answer.append(event.text());
+                yield Flux.just(event);
+            }
+            case "references" -> {
+                draft.references = event.references();
+                yield Flux.empty();
+            }
+            case "done" -> Mono.fromRunnable(() -> history.complete(turn, draft.answer.toString(), draft.references))
+                    .subscribeOn(Schedulers.boundedElastic())
+                    .thenMany(Flux.just(ChatEvent.sources(draft.references), event));
+            default -> Flux.error(new IllegalStateException("Unexpected event from answer stream"));
+        };
+    }
+
+    private Mono<Void> persistEndState(ChatHistory.Turn turn, Runnable action) {
+        return Mono.<Void>fromRunnable(action)
+                .subscribeOn(Schedulers.boundedElastic())
+                .onErrorResume(failure -> {
+                    log.error("问答结束状态写入失败 conversationId={} errorType={}",
+                            turn.conversation().id(), failure.getClass().getSimpleName());
+                    return Mono.empty();
+                });
+    }
+
+    private String errorMessage(Throwable failure) {
         if (failure instanceof ChatRequestException) {
-            return ChatEvent.error(failure.getMessage());
+            return failure.getMessage();
         }
         if (failure instanceof TimeoutException) {
-            return ChatEvent.error("模型响应超时，请稍后重试。");
+            return "模型响应超时，请稍后重试。";
         }
         // 上游异常可能包含回答内容或凭证，客户端和业务日志只收到安全消息。
-        return ChatEvent.error("问答暂时失败，请检查模型配置和额度后重试。");
+        return "问答暂时失败，请检查模型配置和额度后重试。";
     }
 
     private void send(WebSocketSession session, ChatEvent event) {
@@ -158,6 +207,11 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    private record Question(String token, String workspaceId, String question) {
+    private record Question(String token, String workspaceId, String conversationId, String question) {
+    }
+
+    private static final class TurnDraft {
+        private final StringBuilder answer = new StringBuilder();
+        private List<ChatEvent.Reference> references = List.of();
     }
 }

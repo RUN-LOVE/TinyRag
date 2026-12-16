@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowUp, BookOpenText, ChevronRight, CircleStop, FileText,
   MessageSquareText, Plus, Quote, Search, Sparkles, X,
 } from 'lucide-react'
-import { streamAnswer } from '../chatSocket'
+import { api } from '../api'
+import { streamAnswer, type AcceptedTurn } from '../chatSocket'
 import { useDemo } from '../demo/context'
-import type { ChatMessage, ChatReference, Workspace } from '../types'
+import type { ChatMessage, ChatReference, Conversation, Workspace } from '../types'
 
 type OpenReference = (reference: ChatReference) => void
 
@@ -21,25 +22,65 @@ export function ChatPage() {
 }
 
 function WorkspaceChat({ workspace }: { workspace: Workspace }) {
-  const { documents, conversations, createConversation, appendMessage, updateMessage } = useDemo()
+  const { documents } = useDemo()
+  const [parameters, setParameters] = useSearchParams()
   const readyCount = documents.filter((item) => item.workspaceId === workspace.id && item.status === 'READY').length
-  const workspaceConversations = conversations.filter((item) => item.workspaceId === workspace.id)
-  const [activeId, setActiveId] = useState<string | null>(workspaceConversations[0]?.id ?? null)
+  const [conversations, setConversations] = useState<Conversation[] | null>(null)
+  const [history, setHistory] = useState<Record<string, ChatMessage[]>>({})
+  const [reload, setReload] = useState(0)
+  const [listError, setListError] = useState<string | null>(null)
+  const [historyError, setHistoryError] = useState<{ id: string; message: string } | null>(null)
+  const [requestError, setRequestError] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
   const [streaming, setStreaming] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [preview, setPreview] = useState<ChatReference | null>(null)
   const [showReferences, setShowReferences] = useState(true)
   const request = useRef<{ close: () => void; markStopped: () => void } | null>(null)
+  const creation = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
-  const activeConversation = workspaceConversations.find((item) => item.id === activeId)
-  const messages = activeConversation?.messages ?? []
+  const selectedId = parameters.get('conversation')
+  const activeConversation = conversations?.find((item) => item.id === selectedId) ?? conversations?.[0]
+  const activeId = activeConversation?.id
+  const cachedMessages = activeId ? history[activeId] : undefined
+  const messages = cachedMessages ?? []
+  const loadingHistory = conversations === null || (activeId !== undefined && cachedMessages === undefined)
+  const visibleHistoryError = listError ?? (historyError?.id === activeId ? historyError?.message : null)
+  const endpoint = '/workspaces/' + workspace.id + '/conversations'
 
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [activeConversation?.messages])
+  useEffect(() => {
+    const controller = new AbortController()
+    void api<Conversation[]>(endpoint, { signal: controller.signal }).then((rows) => {
+      if (controller.signal.aborted) return
+      setConversations(rows)
+      setListError(null)
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setListError(errorText(error, '无法加载会话列表。'))
+    })
+    return () => controller.abort()
+  }, [endpoint, reload])
+
+  useEffect(() => {
+    if (!activeId || cachedMessages !== undefined) return
+    const controller = new AbortController()
+    void api<ChatMessage[]>(endpoint + '/' + activeId + '/messages', { signal: controller.signal }).then((rows) => {
+      if (controller.signal.aborted) return
+      setHistory((current) => current[activeId] ? current : { ...current, [activeId]: rows })
+      setHistoryError(null)
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setHistoryError({ id: activeId, message: errorText(error, '无法加载会话消息。') })
+    })
+    return () => controller.abort()
+  }, [endpoint, activeId, cachedMessages, reload])
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [cachedMessages])
   useEffect(() => () => {
     request.current?.close()
-    request.current?.markStopped()
     request.current = null
+    creation.current?.abort()
   }, [])
 
   function stop() {
@@ -51,50 +92,110 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
 
   function selectConversation(id: string) {
     stop()
-    setActiveId(id)
+    setSelectedConversation(id)
     setPreview(null)
+    setRequestError(null)
+  }
+
+  function setSelectedConversation(id: string) {
+    setParameters((current) => {
+      const next = new URLSearchParams(current)
+      next.set('conversation', id)
+      return next
+    }, { replace: true })
+  }
+
+  function rememberConversation(conversation: Conversation) {
+    setConversations((current) => [conversation, ...(current ?? []).filter((item) => item.id !== conversation.id)])
+  }
+
+  async function createConversation() {
+    if (creation.current) return
+    stop()
+    setCreating(true)
+    setRequestError(null)
+    const controller = new AbortController()
+    creation.current = controller
+    try {
+      const conversation = await api<Conversation>(endpoint, { method: 'POST', signal: controller.signal })
+      if (controller.signal.aborted) return
+      rememberConversation(conversation)
+      setHistory((current) => ({ ...current, [conversation.id]: [] }))
+      selectConversation(conversation.id)
+    } catch (error) {
+      if (!controller.signal.aborted) setRequestError(errorText(error, '新建对话失败。'))
+    } finally {
+      if (!controller.signal.aborted) {
+        creation.current = null
+        setCreating(false)
+      }
+    }
   }
 
   function send() {
     const question = input.trim()
-    if (!question || request.current) return
-
-    const conversationId = activeId ?? createConversation(workspace.id)
-    const answerId = crypto.randomUUID()
-    setActiveId(conversationId)
+    if (!question || request.current || loadingHistory || creation.current || visibleHistoryError) return
     setInput('')
     setPreview(null)
+    setRequestError(null)
     setStreaming(true)
-    appendMessage(conversationId, { id: crypto.randomUUID(), role: 'user', content: question, createdAt: '刚刚' })
-    appendMessage(conversationId, { id: answerId, role: 'assistant', content: '', createdAt: '刚刚' })
 
-    // 每次提问累积自己的增量。切换工作区或停止时会关闭对应的连接。
+    // 以服务端确认的消息 ID 更新回答。刷新后仍可读取同一组消息。
+    let turn: AcceptedTurn | null = null
     let answer = ''
+    function updateReply(update: Partial<ChatMessage>) {
+      if (!turn) return
+      const { conversation, reply } = turn
+      setHistory((current) => ({
+        ...current,
+        [conversation.id]: (current[conversation.id] ?? []).map((message) =>
+          message.id === reply.id ? { ...message, ...update } : message),
+      }))
+    }
+
     function finish() {
       request.current = null
       setStreaming(false)
     }
     function fail(message: string) {
-      updateMessage(conversationId, answerId, answer ? answer + '\n\n' + message : message)
+      if (turn) {
+        updateReply({ content: '', references: [], status: 'FAILED', statusMessage: message })
+      } else {
+        setInput((current) => current || question)
+        setRequestError(message)
+      }
       finish()
     }
 
     try {
-      const close = streamAnswer(workspace.id, question, {
+      const close = streamAnswer(workspace.id, activeId ?? null, question, {
+        accepted: (accepted) => {
+          turn = accepted
+          const { conversation, question: savedQuestion, reply } = accepted
+          rememberConversation(conversation)
+          setHistory((current) => ({
+            ...current,
+            [conversation.id]: [...(current[conversation.id] ?? []), savedQuestion, reply],
+          }))
+          setSelectedConversation(conversation.id)
+        },
         delta: (text) => {
           answer += text
-          updateMessage(conversationId, answerId, answer)
+          updateReply({ content: answer })
         },
-        references: (references) => updateMessage(conversationId, answerId, answer, references),
-        done: finish,
+        references: (references) => updateReply({ references }),
+        done: () => {
+          updateReply({ status: 'COMPLETE' })
+          finish()
+        },
         error: fail,
       })
       request.current = {
         close,
-        markStopped: () => updateMessage(conversationId, answerId, answer ? answer + '\n\n已停止生成。' : '已停止生成。'),
+        markStopped: () => updateReply({ content: '', references: [], status: 'STOPPED', statusMessage: '已停止生成。' }),
       }
     } catch (error) {
-      fail(error instanceof Error ? error.message : '无法连接问答服务。')
+      fail(errorText(error, '无法连接问答服务。'))
     }
   }
 
@@ -117,7 +218,7 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
       <aside className="conversation-rail">
         <div className="conversation-rail-head">
           <h2>会话</h2>
-          <button className="icon-button solid" onClick={() => selectConversation(createConversation(workspace.id))} title="新建对话">
+          <button className="icon-button solid" onClick={() => void createConversation()} disabled={creating || conversations === null} title="新建对话">
             <Plus size={18} />
           </button>
         </div>
@@ -126,14 +227,14 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索会话" />
         </div>
         <div className="conversation-list">
-          {workspaceConversations.filter((item) => item.title.includes(search)).map((item) => (
+          {(conversations ?? []).filter((item) => item.title.includes(search)).map((item) => (
             <button key={item.id} className={'conversation-item' + (activeId === item.id ? ' active' : '')}
               onClick={() => selectConversation(item.id)}>
               <MessageSquareText size={17} />
-              <span><strong>{item.title}</strong><small>{item.updatedAt}</small></span>
+              <span><strong>{item.title}</strong><small>{displayTime(item.updatedAt)}</small></span>
             </button>
           ))}
-          {workspaceConversations.length === 0 && <p className="rail-empty">开始你的第一次提问</p>}
+          {conversations?.length === 0 && <p className="rail-empty">开始你的第一次提问</p>}
         </div>
         <div className="rail-bottom"><Sparkles size={16} /> 已处理 {readyCount} 份文档</div>
       </aside>
@@ -146,7 +247,18 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
           </button>
         </div>
         <div className="messages-area">
-          {messages.length === 0 ? (
+          {visibleHistoryError ? (
+            <div className="chat-welcome" role="alert">
+              <p>{visibleHistoryError}</p>
+              <button className="text-button" onClick={() => {
+                setListError(null)
+                setHistoryError(null)
+                setReload((value) => value + 1)
+              }}>重新加载</button>
+            </div>
+          ) : loadingHistory ? (
+            <div className="chat-welcome" role="status">正在加载会话…</div>
+          ) : messages.length === 0 ? (
             <div className="chat-welcome">
               <div className="welcome-symbol"><Sparkles size={28} /></div>
               <h1>你好，想了解什么？</h1>
@@ -154,12 +266,16 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
             </div>
           ) : (
             <div className="message-list">
-              {messages.map((message) => <Message key={message.id} message={message} onReference={openReference} />)}
+              {messages.map((message) => (
+                <Message key={message.id} message={message}
+                  generating={streaming && message.id === latestAnswer?.id} onReference={openReference} />
+              ))}
               <div ref={bottom} />
             </div>
           )}
         </div>
         <div className="composer-wrap">
+          {requestError && <p role="alert">{requestError}</p>}
           <div className="composer">
             <textarea value={input} maxLength={2000} onChange={(event) => setInput(event.target.value)}
               onKeyDown={onKeyDown} placeholder="向知识库提问，按 Enter 发送…" rows={2} />
@@ -168,7 +284,9 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
               {streaming ? (
                 <button className="send-button stop" onClick={stop} title="停止生成"><CircleStop size={18} /></button>
               ) : (
-                <button className="send-button" onClick={send} disabled={!input.trim()} title="发送问题"><ArrowUp size={18} /></button>
+                <button className="send-button" onClick={send}
+                  disabled={!input.trim() || loadingHistory || creating || Boolean(visibleHistoryError)}
+                  title="发送问题"><ArrowUp size={18} /></button>
               )}
             </div>
           </div>
@@ -183,21 +301,37 @@ function WorkspaceChat({ workspace }: { workspace: Workspace }) {
   )
 }
 
-function Message({ message, onReference }: { message: ChatMessage; onReference: OpenReference }) {
+function errorText(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback
+}
+
+function displayTime(value: string) {
+  return new Date(value).toLocaleString()
+}
+
+function Message({ message, generating, onReference }: {
+  message: ChatMessage
+  generating: boolean
+  onReference: OpenReference
+}) {
   const assistant = message.role === 'assistant'
-  const references = message.references ?? []
+  const references = message.references
   return (
     <div className={'message ' + message.role}>
       <div className="message-avatar">{assistant ? <Sparkles size={17} /> : '我'}</div>
       <div className="message-body">
-        <div className="message-meta"><strong>{assistant ? 'TinyRag' : '你'}</strong><span>{message.createdAt}</span></div>
+        <div className="message-meta"><strong>{assistant ? 'TinyRag' : '你'}</strong><span>{displayTime(message.createdAt)}</span></div>
         <div className="message-content">
           {assistant && message.content ? message.content.split(/(\[[0-9]+\])/).map((part, index) => {
             const reference = references.find((item) => '[' + item.number + ']' === part)
             return reference
               ? <button key={index} className="text-button" onClick={() => onReference(reference)}>{part}</button>
               : part
-          }) : message.content || <span className="typing-dots">正在整理文档依据…</span>}
+          }) : message.content || message.statusMessage || (
+            generating && message.status === 'GENERATING'
+              ? <span className="typing-dots">正在整理文档依据…</span>
+              : '回答未完成。'
+          )}
         </div>
         {references.length > 0 && (
           <div className="message-references">

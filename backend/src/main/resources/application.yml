@@ -32,6 +32,9 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
   ai:
+    # 文档的自动重试由任务层统一计数，避免模型客户端内部再重试。
+    retry:
+      max-attempts: 1
     model:
       chat: ${TINYRAG_CHAT_PROVIDER:none}
       embedding: ${TINYRAG_SPRING_AI_EMBEDDING:none}
@@ -44,15 +47,19 @@ spring:
           model: ${TINYRAG_EMBEDDING_MODEL:text-embedding-3-small}
           dimensions: ${TINYRAG_EMBEDDING_REQUEST_DIMENSIONS:1024}
       chat:
-        api-key: ${TINYRAG_CHAT_API_KEY:${TINYRAG_EMBEDDING_API_KEY:unused}}
-        base-url: ${TINYRAG_CHAT_BASE_URL:${TINYRAG_EMBEDDING_BASE_URL:https://api.openai.com}}
+        # 供应商可能不同，避免误把向量服务密钥发送给聊天服务。
+        api-key: ${TINYRAG_CHAT_API_KEY:unused}
+        base-url: ${TINYRAG_CHAT_BASE_URL:https://api.deepseek.com}
         completions-path: ${TINYRAG_CHAT_PATH:/v1/chat/completions}
         options:
-          model: ${TINYRAG_CHAT_MODEL:gpt-4o-mini}
+          model: ${TINYRAG_CHAT_MODEL:deepseek-v4-flash}
           max-tokens: 1024
 tinyrag:
   storage-path: ${TINYRAG_STORAGE_PATH:./data/uploads}
   topic: document-ingest
+  ingest:
+    timeout-seconds: ${TINYRAG_INGEST_TIMEOUT_SECONDS:900}
+    scan-ms: ${TINYRAG_INGEST_SCAN_MS:30000}
   embedding:
     provider: ${TINYRAG_EMBEDDING_PROVIDER:local}
     batch-size: ${TINYRAG_EMBEDDING_BATCH_SIZE:16}

@@ -1,5 +1,7 @@
 package com.tinyrag.ingest;
 
+import com.tinyrag.ingest.DocumentParser.SourceChunk;
+import com.tinyrag.ingest.EmbeddingService.Purpose;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -31,7 +33,15 @@ public class DocumentVectorizer {
         this.expectedDimensions = expectedDimensions;
     }
 
-    public VectorizedDocument vectorize(List<String> chunks) {
+    public VectorizedDocument vectorizeQuery(String query) {
+        return vectorize(List.of(new SourceChunk(query, null)), Purpose.QUERY);
+    }
+
+    VectorizedDocument vectorizeChunks(List<SourceChunk> chunks) {
+        return vectorize(chunks, Purpose.DOCUMENT);
+    }
+
+    private VectorizedDocument vectorize(List<SourceChunk> chunks, Purpose purpose) {
         if (chunks.isEmpty()) {
             throw new InvalidEmbeddingException("文档没有可向量化的分块");
         }
@@ -41,8 +51,8 @@ public class DocumentVectorizer {
         int dimensions = expectedDimensions;
         for (int start = 0; start < chunks.size(); start += batchSize) {
             int end = Math.min(start + batchSize, chunks.size());
-            List<String> batch = chunks.subList(start, end);
-            List<float[]> vectors = embeddings.embed(batch);
+            List<SourceChunk> batch = chunks.subList(start, end);
+            List<float[]> vectors = embeddings.embed(batch.stream().map(SourceChunk::content).toList(), purpose);
             if (vectors.size() != batch.size()) {
                 throw new InvalidEmbeddingException("模型返回的向量数量与分块数量不一致");
             }
@@ -59,7 +69,8 @@ public class DocumentVectorizer {
                     throw new InvalidEmbeddingException(
                             "向量维度不一致，预期 " + dimensions + "，实际 " + values.length);
                 }
-                vectorized.add(new VectorizedChunk(batch.get(index), vectorLiteral(values)));
+                SourceChunk source = batch.get(index);
+                vectorized.add(new VectorizedChunk(source.content(), source.location(), vectorLiteral(values)));
             }
         }
         return new VectorizedDocument(embeddings.modelId(), dimensions, List.copyOf(vectorized));
@@ -88,6 +99,6 @@ public class DocumentVectorizer {
     public record VectorizedDocument(String modelId, int dimensions, List<VectorizedChunk> chunks) {
     }
 
-    public record VectorizedChunk(String content, String vector) {
+    public record VectorizedChunk(String content, String location, String vector) {
     }
 }

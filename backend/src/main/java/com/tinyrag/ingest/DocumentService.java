@@ -3,7 +3,6 @@ package com.tinyrag.ingest;
 import com.tinyrag.db.DocumentMapper;
 import com.tinyrag.db.DocumentRow;
 import com.tinyrag.db.OutboxMapper;
-import com.tinyrag.db.OutboxRow;
 import com.tinyrag.db.WorkspaceMapper;
 import com.tinyrag.db.WorkspaceRow;
 import org.slf4j.Logger;
@@ -111,7 +110,7 @@ public class DocumentService {
         try {
             // 文档和待投递任务在同一个数据库事务中写入，提交后才会被投递器读取。
             documents.insert(row);
-            enqueue(row.id);
+            outbox.enqueue(row.id, 0);
         } catch (RuntimeException exception) {
             log.error("文档任务登记失败 documentId={} workspaceId={} errorType={}",
                     row.id, workspaceId, exception.getClass().getSimpleName());
@@ -134,7 +133,7 @@ public class DocumentService {
         if (documents.retry(row.id) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "只有失败的文档可重试");
         }
-        enqueue(row.id);
+        outbox.enqueue(row.id, 0);
     }
 
     @Transactional
@@ -187,14 +186,6 @@ public class DocumentService {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("JVM 不支持 SHA-256", exception);
         }
-    }
-
-    private void enqueue(String documentId) {
-        OutboxRow row = new OutboxRow();
-        row.id = UUID.randomUUID().toString();
-        row.documentId = documentId;
-        row.state = "PENDING";
-        outbox.insert(row);
     }
 
     private DocumentRow requireDocument(String workspaceId, String documentId) {

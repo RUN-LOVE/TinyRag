@@ -43,15 +43,18 @@ public class SpringAiEmbeddingService implements EmbeddingService {
     }
 
     @Override
-    public List<float[]> embed(List<String> texts) {
+    public List<float[]> embed(List<String> texts, Purpose purpose) {
         List<Embedding> results;
         try {
             results = model.embedForResponse(texts).getResults();
         } catch (NonTransientAiException exception) {
-            if (isFreeQuotaExhausted(exception)) {
-                throw new EmbeddingQuotaExceededException();
-            }
-            throw exception;
+            // 保存可操作的错误原因，不把上游响应正文或凭据带到文档列表。
+            throw switch (providerCode(exception)) {
+                case EmbeddingQuotaExceededException.FREE_TIER_ONLY -> new EmbeddingQuotaExceededException();
+                case "InvalidEndpointOrModel.NotFound", "ModelNotOpen" ->
+                        new InvalidEmbeddingException("向量模型未开通或接入点不可用，请核对模型权限和接入点 ID。");
+                default -> exception;
+            };
         }
 
         if (results.size() != texts.size()) {
@@ -74,27 +77,25 @@ public class SpringAiEmbeddingService implements EmbeddingService {
         return Arrays.asList(ordered);
     }
 
-    private boolean isFreeQuotaExhausted(NonTransientAiException exception) {
+    private String providerCode(NonTransientAiException exception) {
         String message = exception.getMessage();
         if (message == null || !message.startsWith("HTTP ")) {
-            return false;
+            return "";
         }
 
         // Spring AI 1.1 将 HTTP 状态和响应体合成异常消息。只识别明确的错误码。
         int bodyStart = message.indexOf(" - ");
         if (bodyStart < 0) {
-            return false;
+            return "";
         }
         try {
             JsonNode body = json.readTree(message.substring(bodyStart + 3));
             if (body == null || !body.isObject()) {
-                return false;
+                return "";
             }
-            JsonNode error = body.path("error");
-            return EmbeddingQuotaExceededException.FREE_TIER_ONLY.equals(error.path("code").asText())
-                    || EmbeddingQuotaExceededException.FREE_TIER_ONLY.equals(body.path("code").asText());
+            return body.path("error").path("code").asText(body.path("code").asText(""));
         } catch (JsonProcessingException ignored) {
-            return false;
+            return "";
         }
     }
 }

@@ -16,6 +16,8 @@ public class DocumentRow {
     public String storagePath;
     public String status;
     public Integer chunkCount;
+    public Long processingAttempt;
+    public Integer retryCount;
     public String errorMessage;
     public OffsetDateTime createdAt;
 }

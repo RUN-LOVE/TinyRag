@@ -18,9 +18,9 @@ Vite 将 `/api` 请求代理到 `http://localhost:8083`。访问终端显示的�
 | 路由 | 当前实现 |
 | --- | --- |
 | `/login`、`/register` | 后端注册、登录和退出 |
-| `/workspaces` | 读取和新建工作区 |
+| `/workspaces` | 读取和新建工作区，拥有者按用户名或注册邮箱管理成员 |
 | `/workspaces/:workspaceId/documents` | 上传、状态轮询、失败重试和删除 |
-| `/workspaces/:workspaceId/chat` | 混合检索、流式问答和分块引用。会话保存在当前页面应用状态中 |
+| `/workspaces/:workspaceId/chat` | 混合检索、多轮追问、流式问答和分块引用。刷新后可恢复会话，点击引用查看原文及页码、标题或分块序号 |
 | `/admin/evaluations` | 演示页面，尚未连接管理端接口 |
 
 登录令牌保存在浏览器 `sessionStorage`；关闭浏览器会清除本地令牌。文档列表每 2 秒刷新一次，用于显示异步处理状态。

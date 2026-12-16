@@ -1,6 +1,7 @@
 .m2/
 backend/target/
 backend/data/
+/data/
 frontend/node_modules/
 frontend/dist/
 .env

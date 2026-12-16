@@ -2,36 +2,42 @@ package com.tinyrag.ingest;
 
 import com.tinyrag.db.DocumentMapper;
 import com.tinyrag.db.DocumentRow;
+import com.tinyrag.ingest.DocumentParser.SourceChunk;
 import com.tinyrag.ingest.DocumentVectorizer.VectorizedDocument;
-import org.apache.tika.Tika;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @Component
 public class IngestConsumer {
     private static final Logger log = LoggerFactory.getLogger(IngestConsumer.class);
-    private static final int CHUNK_SIZE = 800;
-    private static final int CHUNK_OVERLAP = 100;
 
     private final DocumentMapper documents;
+    private final IngestRecovery recovery;
     private final ChunkPersistence persistence;
     private final DocumentVectorizer vectorizer;
     private final Path storageRoot;
 
     public IngestConsumer(
             DocumentMapper documents,
+            IngestRecovery recovery,
             ChunkPersistence persistence,
             DocumentVectorizer vectorizer,
             @Value("${tinyrag.storage-path}") String storagePath) {
         this.documents = documents;
+        this.recovery = recovery;
         this.persistence = persistence;
         this.vectorizer = vectorizer;
         this.storageRoot = Path.of(storagePath).toAbsolutePath().normalize();
@@ -40,20 +46,15 @@ public class IngestConsumer {
     @KafkaListener(topics = "${tinyrag.topic}")
     public void ingest(String documentId) {
         // Outbox 可能重发。只有抢到 PENDING -> PROCESSING 的消费者才执行任务。
-        if (documents.claim(documentId) != 1) {
+        DocumentRow document = documents.claim(documentId);
+        if (document == null) {
             log.debug("文档不存在或无需重新处理 documentId={}", documentId);
             return;
         }
 
-        DocumentRow document = documents.selectById(documentId);
-        if (document == null) {
-            log.debug("文档在领取任务后被删除 documentId={}", documentId);
-            return;
-        }
-
         long startedAt = System.nanoTime();
-        log.info("开始处理文档 documentId={} workspaceId={} kind={}",
-                documentId, document.workspaceId, document.kind);
+        log.info("开始处理文档 documentId={} workspaceId={} kind={} attempt={}",
+                documentId, document.workspaceId, document.kind, document.processingAttempt);
 
         String stage = "解析";
         try {
@@ -62,30 +63,33 @@ public class IngestConsumer {
                 throw new IllegalStateException("非法文件路径");
             }
 
-            String text = new Tika().parseToString(file).replace('\u0000', ' ').trim();
-            if (text.isBlank()) {
+            List<SourceChunk> chunks = DocumentParser.parse(file, document.kind);
+            if (chunks.isEmpty()) {
                 String reason = document.kind.equals("PDF")
                         ? "没有提取到文本。扫描版 PDF 暂不支持"
                         : "没有提取到有效文本";
-                documents.failed(documentId, reason);
+                recovery.failed(document, reason, false);
                 log.warn("文档无可提取文本 documentId={} workspaceId={} kind={} elapsedMs={}",
                         documentId, document.workspaceId, document.kind, elapsedMillis(startedAt));
                 return;
             }
 
-            List<String> chunks = split(text);
             log.debug("解析切片完成 documentId={} chunkCount={} elapsedMs={}",
                     documentId, chunks.size(), elapsedMillis(startedAt));
 
             stage = "向量化";
             long embeddingStartedAt = System.nanoTime();
-            VectorizedDocument vectorized = vectorizer.vectorize(chunks);
+            VectorizedDocument vectorized = vectorizer.vectorizeChunks(chunks);
             log.debug("向量化完成 documentId={} model={} dimensions={} chunkCount={} elapsedMs={}",
                     documentId, vectorized.modelId(), vectorized.dimensions(),
                     vectorized.chunks().size(), elapsedMillis(embeddingStartedAt));
 
             stage = "写入数据库";
-            persistence.replace(document, vectorized);
+            if (!persistence.replace(document, vectorized)) {
+                log.warn("忽略过期文档处理结果 documentId={} attempt={} elapsedMs={}",
+                        documentId, document.processingAttempt, elapsedMillis(startedAt));
+                return;
+            }
             log.info("文档处理完成 documentId={} workspaceId={} model={} dimensions={} chunkCount={} elapsedMs={}",
                     documentId, document.workspaceId, vectorized.modelId(), vectorized.dimensions(),
                     vectorized.chunks().size(), elapsedMillis(startedAt));
@@ -93,36 +97,30 @@ public class IngestConsumer {
             log.warn("文档向量化受模型额度限制 documentId={} workspaceId={} providerCode={} elapsedMs={}",
                     documentId, document.workspaceId, EmbeddingQuotaExceededException.FREE_TIER_ONLY,
                     elapsedMillis(startedAt));
-            documents.failed(documentId, exception.getMessage());
+            recovery.failed(document, exception.getMessage(), false);
         } catch (InvalidEmbeddingException exception) {
             log.warn("文档向量验证失败 documentId={} workspaceId={} reason={} elapsedMs={}",
                     documentId, document.workspaceId, exception.getMessage(), elapsedMillis(startedAt));
-            documents.failed(documentId, exception.getMessage());
+            recovery.failed(document, exception.getMessage(), false);
         } catch (Exception exception) {
             // 第三方异常可能包含请求正文或响应内容，只记录阶段和异常类型。
             log.error("文档处理失败 documentId={} workspaceId={} stage={} errorType={} elapsedMs={}",
                     documentId, document.workspaceId, stage, exception.getClass().getSimpleName(),
                     elapsedMillis(startedAt));
-            documents.failed(documentId, "文档" + stage + "失败，请重试或联系管理员");
+            recovery.failed(document, "文档" + stage + "失败，请重试或联系管理员", isRetryable(exception));
         }
     }
 
-    static List<String> split(String source) {
-        String text = source.replaceAll("[\\t\\r ]+", " ").replaceAll("\\n{3,}", "\n\n");
-        List<String> chunks = new ArrayList<>();
-        for (int start = 0; start < text.length();) {
-            int end = Math.min(start + CHUNK_SIZE, text.length());
-            String chunk = text.substring(start, end).trim();
-            if (!chunk.isEmpty()) {
-                chunks.add(chunk);
-            }
-            if (end == text.length()) {
-                break;
-            }
-            // 保留相邻分块的交叠文本，减少切片边界丢失上下文。
-            start = end - CHUNK_OVERLAP;
+    // 仅重试明确的临时故障，避免对错误凭证、无效文件、额度不足等重复请求模型。
+    static boolean isRetryable(Exception exception) {
+        if (exception instanceof RestClientResponseException response) {
+            return response.getStatusCode().is5xxServerError();
         }
-        return chunks;
+        return exception instanceof TransientAiException
+                || exception instanceof ResourceAccessException
+                || exception instanceof TransientDataAccessException
+                || exception instanceof CannotGetJdbcConnectionException
+                || exception instanceof CannotCreateTransactionException;
     }
 
     private static long elapsedMillis(long startedAt) {

@@ -27,6 +27,7 @@ export function DocumentsPage() {
   const { workspaceId = '' } = useParams()
   const { workspaces, documents, uploadDocument, retryDocument, deleteDocument } = useDemo()
   const workspace = workspaces.find((item) => item.id === workspaceId)
+  const canManage = workspace?.role === 'owner'
   const fileInput = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'ALL' | KnowledgeDocument['status']>('ALL')
@@ -119,39 +120,41 @@ export function DocumentsPage() {
         <div>
           <div className="eyebrow">KNOWLEDGE BASE</div>
           <h1>文档管理</h1>
-          <p>整理团队资料，让每一份知识都可以被检索。</p>
+          <p>{canManage ? '整理团队资料，让每一份知识都可以被检索。' : '你可以查看文档并提问。上传和删除文档由工作区拥有者操作。'}</p>
         </div>
         <Link className="button outline" to={'/workspaces/' + workspaceId + '/chat'}>
           前往知识问答 <ArrowRight size={16} />
         </Link>
       </div>
 
-      <div
-        className={'upload-zone' + (dragging ? ' dragging' : '')}
-        onDragOver={(event) => {
-          event.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <div className="upload-icon"><UploadCloud size={26} /></div>
-        <div>
-          <strong>拖拽文档到这里，或点击上传</strong>
-          <p>支持 PDF / Markdown / TXT，单个文件不超过 10 MB</p>
+      {canManage && (
+        <div
+          className={'upload-zone' + (dragging ? ' dragging' : '')}
+          onDragOver={(event) => {
+            event.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+        >
+          <div className="upload-icon"><UploadCloud size={26} /></div>
+          <div>
+            <strong>拖拽文档到这里，或点击上传</strong>
+            <p>支持 PDF / Markdown / TXT，单个文件不超过 10 MB</p>
+          </div>
+          <button className="button primary" onClick={() => fileInput.current?.click()}>
+            <UploadCloud size={16} /> 选择文件
+          </button>
+          <input
+            ref={fileInput}
+            className="visually-hidden"
+            type="file"
+            multiple
+            accept=".pdf,.md,.txt"
+            onChange={onFileChange}
+          />
         </div>
-        <button className="button primary" onClick={() => fileInput.current?.click()}>
-          <UploadCloud size={16} /> 选择文件
-        </button>
-        <input
-          ref={fileInput}
-          className="visually-hidden"
-          type="file"
-          multiple
-          accept=".pdf,.md,.txt"
-          onChange={onFileChange}
-        />
-      </div>
+      )}
       {error && <div className="inline-alert" role="alert">{error}</div>}
 
       <div className="document-stats">
@@ -220,14 +223,16 @@ export function DocumentsPage() {
                       <button className="icon-button" title="查看详情" onClick={() => setSelectedId(document.id)}>
                         <MoreHorizontal size={18} />
                       </button>
-                      {document.status === 'FAILED' && (
+                      {canManage && document.status === 'FAILED' && (
                         <button className="icon-button" title="重试" onClick={() => void retry(document.id)}>
                           <RefreshCw size={17} />
                         </button>
                       )}
-                      <button className="icon-button danger" title="删除文档" onClick={() => setDeleteTarget(document)}>
-                        <Trash2 size={16} />
-                      </button>
+                      {canManage && (
+                        <button className="icon-button danger" title="删除文档" onClick={() => setDeleteTarget(document)}>
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -238,7 +243,7 @@ export function DocumentsPage() {
             <div className="table-empty">
               <FolderOpen size={28} />
               <strong>没有找到文档</strong>
-              <span>试试其他关键词，或上传第一份资料。</span>
+              <span>{canManage ? '试试其他关键词，或上传第一份资料。' : '试试其他关键词，或联系工作区拥有者上传资料。'}</span>
             </div>
           )}
         </div>
@@ -275,7 +280,7 @@ export function DocumentsPage() {
         </div>
       )}
 
-      {deleteTarget && (
+      {canManage && deleteTarget && (
         <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
           <div className="modal narrow" onClick={(event) => event.stopPropagation()}>
             <div className="modal-head">

@@ -12,8 +12,16 @@ export interface Workspace {
   name: string
   description: string
   memberCount: number
+  role: 'owner' | 'member'
   updatedAt: string
   accent: string
+}
+
+export interface WorkspaceMember {
+  id: string
+  name: string
+  emailHint: string
+  role: Workspace['role']
 }
 
 export type DocumentStatus = 'PENDING' | 'READY' | 'PROCESSING' | 'FAILED'
@@ -43,15 +51,17 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   createdAt: string
-  references?: ChatReference[]
+  status: 'COMPLETE' | 'GENERATING' | 'FAILED' | 'STOPPED'
+  statusMessage: string | null
+  references: ChatReference[]
 }
 
 export interface Conversation {
   id: string
   workspaceId: string
   title: string
+  createdAt: string
   updatedAt: string
-  messages: ChatMessage[]
 }
 
 export interface EvaluationCase {

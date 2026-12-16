@@ -1,7 +1,7 @@
 # TinyRag 需求文档
 
-> 版本：v0.5（混合检索与 WebSocket 问答）  
-> 更新日期：2026-12-06  
+> v0.6（多轮问答、成员管理、引用定位与任务恢复）  
+> 更新于 2026-12-14  
 > 项目周期：核心链路 14 天；新增能力预计再需 5～7 天，按单人每天 4～6 小时估算
 
 ## 1. 项目定位
@@ -49,7 +49,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 - 用户可注册、登录、退出；密码只保存加密哈希。
 - 登录用户可创建工作区，并成为该工作区拥有者。
-- 拥有者可按已有用户名添加或移除成员；成员可查看工作区文档并提问，只有拥有者可管理成员及删除文档。
+- 拥有者可按已有用户名或邮箱添加成员，也可移除成员。同名账号需使用邮箱区分。成员可查看工作区文档并提问，只有拥有者可管理成员、上传、重试及删除文档。
 - 所有工作区接口先验证成员身份。文档检索 SQL 必须包含当前工作区条件，不能仅在返回结果后过滤。
 
 **验收：**账号 A 无法通过修改 URL、文档 ID 或会话 ID 读取账号 B 私有工作区的数据；A 加入该工作区后才能访问授权内容。
@@ -78,6 +78,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 ### 3.4 对话历史（P0）
 
+- 用户可连续追问。仅使用该私人会话最近 3 轮已完成问答来理解指代，跳过失败、停止和生成中的回合。改写失败时使用原始问题检索。回答的事实与引用必须来自当前工作区本次召回的有效分块。
 - 用户可在工作区新建会话、查看自己创建的会话列表和历史消息。工作区成员共享文档，但各自的问答记录默认私有。
 - 保存用户问题、已完成的助手回答及对应引用。刷新页面后内容保持一致。
 - 模型调用失败时保留用户问题，并显示失败状态；未完成的回答不作为成功消息保存。首版不提供断线续传。
@@ -148,14 +149,15 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 | 表 | 关键字段及约束 |
 | --- | --- |
-| `users` | `id`、唯一 `username`、`password_hash`、平台角色 `platform_role`、`created_at` |
+| `app_users` | `id`、`name`、唯一 `email`、`password_hash`、`role`、`created_at` |
 | `workspaces` | `id`、`name`、`owner_id`、`created_at` |
 | `workspace_members` | `workspace_id`、`user_id`、`role`；工作区与用户联合唯一 |
-| `documents` | `id`、`workspace_id`、`name`、`sha256`、`storage_path`、`status`、`error_message`；工作区与哈希联合唯一 |
-| `ingest_jobs` | `id`、`document_id`、`status`、`attempts`、`started_at`、`next_run_at`、`last_error` |
-| `document_chunks` | `id`、`workspace_id`、`document_id`、`chunk_index`、`content`、`source_location`、`embedding`；文档与序号联合唯一 |
-| `conversations` | `id`、`workspace_id`、`user_id`、`title`、`created_at` |
-| `messages` | `id`、`conversation_id`、`role`、`status`、`content`、`references_json`、`created_at` |
+| `documents` | `id`、`workspace_id`、`sha256`、`storage_path`、`status`、`processing_attempt`、`processing_started_at`、`retry_count`、`error_message`，工作区与哈希联合唯一 |
+| `ingest_outbox` | `id`、`document_id`、`state`、`available_at`、`published_at` |
+| `document_chunks` | `document_id`、`workspace_id`、`chunk_index`、`content`、`location`、`embedding_model`、`embedding`，文档与序号联合唯一 |
+| `chat_conversations` | `id`、`workspace_id`、`owner_id`、`title`、`updated_at` |
+| `chat_messages` | `id`、`conversation_id`、`sequence`、`role`、`status`、`content`、`created_at` |
+| `chat_message_references` | `message_id`、`citation_number`、`document_id`、`document_name`、`location`、`excerpt` |
 | `evaluation_runs` | `id`、`workspace_id`、`dataset_name`、`status`、`question_count`、`metrics_json`、`model_config_snapshot`、`created_at` |
 | `evaluation_cases` | `id`、`run_id`、`question`、`type`、`expected_source`、`retrieved_sources_json`、`result`、`reason` |
 | `evaluation_run_documents` | `run_id`、`document_id`、`name_snapshot`、`content_hash`、`chunk_count`、`indexed_at`；运行与文档联合唯一 |
@@ -172,7 +174,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | --- | --- |
 | `POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout` | 账号操作 |
 | `GET /api/workspaces`、`POST /api/workspaces` | 工作区列表和创建 |
-| `POST /api/workspaces/{id}/members`、`DELETE /api/workspaces/{id}/members/{userId}` | 成员管理 |
+| `GET /api/workspaces/{id}/members`、`POST /api/workspaces/{id}/members`、`DELETE /api/workspaces/{id}/members/{userId}` | 成员列表、添加与移除 |
 | `GET /api/workspaces/{id}/documents`、`POST /api/workspaces/{id}/documents` | 文档列表和上传 |
 | `GET /api/workspaces/{id}/documents/{documentId}`、`DELETE /api/workspaces/{id}/documents/{documentId}` | 文档状态和删除 |
 | `GET /api/workspaces/{id}/documents/{documentId}/preview` | 有权限的原文预览 |
@@ -188,7 +190,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `GET /api/me/credits`、`GET /api/me/credit-ledger` | 查询余额和个人账单 |
 | `POST /api/admin/credits/grants`、`PUT /api/admin/model-prices/{id}` | 管理员发放演示额度与配置价格 |
 
-问答 WebSocket 首帧包含 `token`、`workspaceId` 和 `question`。服务端通过 JSON 发送 `delta`、`references`、`done` 或 `error`。客户端可关闭连接停止输出。
+问答 WebSocket 首帧包含 `token`、`workspaceId`、可选的 `conversationId` 和 `question`。问题写入后发送 `accepted`，响应增量通过 `delta` 返回。回答和引用一起提交后发送 `references` 和 `done`，失败时返回 `error`。客户端可关闭连接停止输出。
 
 ## 6. 非功能要求
 

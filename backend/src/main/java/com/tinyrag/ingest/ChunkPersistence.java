@@ -21,18 +21,19 @@ public class ChunkPersistence {
     }
 
     @Transactional
-    public void replace(DocumentRow document, VectorizedDocument vectorized) {
-        // 重试时替换旧分块。分块全部写入并更新 READY 后，事务才会提交。
-        chunks.deleteForDocument(document.id);
+    public boolean replace(DocumentRow document, VectorizedDocument vectorized) {
         List<VectorizedChunk> embedded = vectorized.chunks();
+        // 先按领取序号锁定文档。分块写入与 READY 同事务提交，旧消费者不能删除新分块。
+        if (documents.ready(document.id, document.processingAttempt, embedded.size()) != 1) {
+            return false;
+        }
+        chunks.deleteForDocument(document.id);
         for (int index = 0; index < embedded.size(); index++) {
             VectorizedChunk chunk = embedded.get(index);
             String chunkId = document.id + ":" + index;
             chunks.insert(chunkId, document.id, document.workspaceId, index,
-                    chunk.content(), vectorized.modelId(), chunk.vector());
+                    chunk.content(), chunk.location(), vectorized.modelId(), chunk.vector());
         }
-        if (documents.ready(document.id, embedded.size()) != 1) {
-            throw new IllegalStateException("文档状态已改变");
-        }
+        return true;
     }
 }

@@ -1,6 +1,7 @@
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { BarChart3, BookOpenText, ChevronDown, Database, LayoutGrid, LogOut, MessageSquareText, ShieldCheck, Sparkles } from 'lucide-react'
 import { useDemo } from './demo/context'
+import type { Workspace } from './types'
 import { AuthPage } from './pages/AuthPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { DocumentsPage } from './pages/DocumentsPage'
@@ -26,9 +27,16 @@ function Brand() {
   return <div className="brand"><span className="brand-mark"><Sparkles size={18} strokeWidth={2.4} /></span><span>Tiny<span className="brand-strong">Rag</span><small>知识，让答案有据可依</small></span></div>
 }
 
-function UserCard() {
+function UserCard({ role }: { role?: Workspace['role'] }) {
   const { session, logout } = useDemo()
-  return <div className="user-card"><div className="avatar">{session?.name.slice(0, 1) ?? 'U'}</div><div className="user-meta"><strong>{session?.name}</strong><span>{session?.role === 'admin' ? '平台管理员' : session?.role === 'owner' ? '工作区拥有者' : '团队成员'}</span></div><button className="icon-button" title="退出登录" onClick={logout}><LogOut size={17} /></button></div>
+  const label = session?.role === 'admin' ? '平台管理员' : role === 'owner' ? '工作区拥有者' : '团队成员'
+  return (
+    <div className="user-card">
+      <div className="avatar">{session?.name.slice(0, 1) ?? 'U'}</div>
+      <div className="user-meta"><strong>{session?.name}</strong><span>{label}</span></div>
+      <button className="icon-button" title="退出登录" onClick={logout}><LogOut size={17} /></button>
+    </div>
+  )
 }
 
 function AppShell() {
@@ -50,7 +58,7 @@ function AppShell() {
         </>}
         {session?.role === 'admin' && <><div className="sidebar-label label-spaced">管理端</div><NavLink to="/admin/evaluations" className="nav-link"><BarChart3 size={18} /> 测评管理</NavLink></>}
       </div>
-      <div className="sidebar-footer"><UserCard /></div>
+      <div className="sidebar-footer"><UserCard role={workspace?.role} /></div>
     </aside>
     <main className="main-area"><div className="topbar"><span>工作空间 / {workspace?.name ?? '总览'}</span></div><Outlet /></main>
     <nav className="mobile-nav" aria-label="移动端导航"><NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink>{workspaceId && <><NavLink to={'/workspaces/' + workspaceId + '/documents'}><BookOpenText size={19} /><span>文档</span></NavLink><NavLink to={'/workspaces/' + workspaceId + '/chat'}><MessageSquareText size={19} /><span>问答</span></NavLink></>}{session?.role === 'admin' && <NavLink to="/admin/evaluations"><BarChart3 size={19} /><span>管理端</span></NavLink>}</nav>

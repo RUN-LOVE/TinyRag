@@ -1,9 +1,9 @@
 import type { EvaluationRun, KnowledgeDocument, Workspace } from '../types'
 
 export const initialWorkspaces: Workspace[] = [
-  { id: 'product', name: '产品研发知识库', description: '产品规范、接口文档与研发流程集中管理', memberCount: 8, updatedAt: '今天 10:42', accent: 'blue' },
-  { id: 'platform', name: '平台工程', description: '基础设施、架构设计与运维手册', memberCount: 5, updatedAt: '昨天 16:18', accent: 'violet' },
-  { id: 'design', name: '设计协作空间', description: '设计系统、交互规范和组件说明', memberCount: 4, updatedAt: '12 月 1 日', accent: 'amber' },
+  { id: 'product', name: '产品研发知识库', description: '产品规范、接口文档与研发流程集中管理', memberCount: 8, role: 'owner', updatedAt: '今天 10:42', accent: 'blue' },
+  { id: 'platform', name: '平台工程', description: '基础设施、架构设计与运维手册', memberCount: 5, role: 'member', updatedAt: '昨天 16:18', accent: 'violet' },
+  { id: 'design', name: '设计协作空间', description: '设计系统、交互规范和组件说明', memberCount: 4, role: 'member', updatedAt: '12 月 1 日', accent: 'amber' },
 ]
 
 export const initialDocuments: KnowledgeDocument[] = [

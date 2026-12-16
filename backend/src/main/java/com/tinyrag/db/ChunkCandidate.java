@@ -6,5 +6,6 @@ public record ChunkCandidate(
         String documentName,
         int chunkIndex,
         String content,
+        String location,
         double similarity) {
 }

@@ -18,7 +18,7 @@ public class LocalEmbeddingService implements EmbeddingService {
     }
 
     @Override
-    public List<float[]> embed(List<String> texts) {
+    public List<float[]> embed(List<String> texts, Purpose purpose) {
         return texts.stream().map(this::embedText).toList();
     }
 

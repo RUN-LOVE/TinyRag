@@ -2,7 +2,7 @@
 
 TinyRag 是面向小型研发团队的文档问答系统。项目需求、数据模型与两周里程碑见 [需求文档](docs/requirements.md)。
 
-TinyRag 支持注册登录、工作区、文档上传和 Kafka 异步处理。消费者使用 Tika 解析文档，再将分块和向量写入 PostgreSQL/pgvector。用户可以通过 WebSocket 提问并查看分块引用。平台管理端测评目前为演示页面。
+TinyRag 支持工作区协作、文档异步入库、带引用的多轮问答和会话恢复。平台管理端测评目前为演示页面。可查看[核心业务测试说明](tests/README.md)和[本次验收记录](docs/core-verification.md)。
 
 ## 本地启动
 
@@ -30,6 +30,14 @@ pnpm --dir .\frontend dev
 
 打开前端地址，注册账号后会自动创建「我的知识库」，上传 TXT、Markdown 或文本型 PDF。文档先显示 `PENDING`，再变为 `PROCESSING` 和 `READY`；失败时显示原因并可重试。单文件上限 10 MB，扫描 PDF 的 OCR 尚未实现。
 
+拥有者在工作区总览的「成员管理」中输入已注册的用户名或邮箱。遇到同名用户时可改用邮箱。成员能查看文档、提问和查看自己的对话。只有拥有者可以添加或移除成员、上传、重试和删除文档。
+
+## 解析和失败恢复
+
+Kafka 消费者使用 PDFBox 按页提取 PDF，用 Markdown 的井号标题划分小节，用 Tika 解析 TXT。每块最多 800 个字符，同一页或小节内重叠 100 个字符。引用优先显示页码或标题。TXT 和没有位置的旧分块显示序号。
+
+临时服务故障最多自动重试 2 次，分别延迟 2 秒、4 秒重新投递。超时任务与临时故障共用这个次数上限。默认每 30 秒扫描一次处理超过 900 秒的任务，可用 `TINYRAG_INGEST_SCAN_MS` 和 `TINYRAG_INGEST_TIMEOUT_SECONDS` 修改。过期消费者不能覆盖新结果。额度耗尽、无效向量、文件无正文等情况直接显示失败，修复原因后可以在文档列表点击「重试」。
+
 ## 文档向量化
 
 默认 `TINYRAG_EMBEDDING_PROVIDER=local` 生成 64 维测试向量，只用来验证异步处理链路。接真实 OpenAI 兼容服务时，在 `.env` 中将 `TINYRAG_EMBEDDING_PROVIDER` 和 `TINYRAG_SPRING_AI_EMBEDDING` 都改为 `openai`，填入 `TINYRAG_EMBEDDING_API_KEY`。使用其他兼容服务时，填写对应的 `TINYRAG_EMBEDDING_BASE_URL`、`TINYRAG_EMBEDDING_PATH`、`TINYRAG_EMBEDDING_MODEL` 和 `TINYRAG_EMBEDDING_REQUEST_DIMENSIONS`。`TINYRAG_EMBEDDING_DIMENSIONS` 用于校验返回向量的维度，设为 `0` 可自动识别。重启后端后生效。
@@ -40,15 +48,61 @@ pnpm --dir .\frontend dev
 
 后端启动时自动读取项目根目录的 `.env`，包括在 IDEA 中直接运行 `TinyRagApplication`。系统环境变量优先于 `.env`。`.env.example` 是可提交的无密钥模板，真实 `.env` 已被 Git 忽略。
 
+### 火山方舟纯文本向量
+
+在北京地域的方舟控制台进入「开通管理 → 模型 → 向量模型」，确认 Doubao-embedding-vision 251215 已开通。参见[方舟模型开通指南](https://docs.volcengine.com/docs/mongodb/getting-ark-api-key?lang=zh)。查询模型列表成功并不代表已开通推理服务。
+
+在本机 `.env` 替换同名设置，并将 `TINYRAG_EMBEDDING_API_KEY` 设置为方舟密钥。聊天模型仍使用独立的聊天配置。
+
+```dotenv
+TINYRAG_EMBEDDING_PROVIDER=ark
+TINYRAG_SPRING_AI_EMBEDDING=none
+TINYRAG_EMBEDDING_BASE_URL=https://ark.cn-beijing.volces.com
+TINYRAG_EMBEDDING_PATH=/api/v3/embeddings/multimodal
+TINYRAG_EMBEDDING_MODEL=doubao-embedding-vision-251215
+TINYRAG_EMBEDDING_REQUEST_DIMENSIONS=2048
+TINYRAG_EMBEDDING_DIMENSIONS=2048
+```
+
+TinyRag 按[方舟多模态向量接口](https://docs.volcengine.com/docs/ark/multimodal-vectorization-api?lang=zh)提交纯文本，每个分块单独调用一次，使用 `data.embedding` 的稠密向量。文档与问题采用[不同的检索指令](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)。如果收到 `ModelNotOpen`，请检查当前账号和模型开通状态。如果旧文本接口返回 `InvalidEndpointOrModel.NotFound`，请核对旧模型访问权限和已有推理接入点 ID。切换到新模型后需要重新向量化旧文档，即使维度相同也不能混用。
+
 ## 知识库问答
 
-在 `.env` 设置 `TINYRAG_CHAT_PROVIDER=openai`，填写供应商支持的 `TINYRAG_CHAT_MODEL`，再重启后端。聊天与 Embedding 可共用 Key 和 Base URL。两者分开时配置 `TINYRAG_CHAT_API_KEY` 和 `TINYRAG_CHAT_BASE_URL`。如果 Base URL 已包含 `/v1`，将 `TINYRAG_CHAT_PATH` 改成 `/chat/completions`。
+聊天与向量服务分别配置密钥。使用 DeepSeek 时，将以下设置放在根目录 `.env` 中，填入自己的聊天密钥并重启后端。已有项目从旧配置升级时也需显式填写 `TINYRAG_CHAT_API_KEY`。请勿将真实密钥提交到仓库。
 
+```dotenv
+TINYRAG_CHAT_PROVIDER=openai
+TINYRAG_CHAT_MODEL=deepseek-v4-flash
+TINYRAG_CHAT_BASE_URL=https://api.deepseek.com
+TINYRAG_CHAT_PATH=/chat/completions
+TINYRAG_CHAT_API_KEY=unused
+SPRING_AI_OPENAI_CHAT_OPTIONS_REASONING_EFFORT=none
+```
+
+使用阿里云百炼 GLM 时，可将上面整组聊天设置替换成下列参数。此处是实测可用的北京地域兼容接口。将 `unused` 替换为本机密钥，保留 `TINYRAG_CHAT_PROVIDER=openai` 以启用兼容客户端。
+
+```dotenv
+TINYRAG_CHAT_PROVIDER=openai
+TINYRAG_CHAT_MODEL=glm-5.2
+TINYRAG_CHAT_BASE_URL=https://dashscope.aliyuncs.com
+TINYRAG_CHAT_PATH=/compatible-mode/v1/chat/completions
+TINYRAG_CHAT_API_KEY=unused
+SPRING_APPLICATION_JSON={"spring.ai.openai.chat.options.extra-body":{"[enable_thinking]":false}}
+```
+
+[百炼 GLM-5.2](https://help.aliyun.com/zh/model-studio/glm) 默认开启思考。上面的配置通过 Spring AI 发送布尔参数 `enable_thinking=false`，让追问改写和流式回答直接输出正文。切换到 GLM 时请移除 DeepSeek 的 `SPRING_AI_OPENAI_CHAT_OPTIONS_REASONING_EFFORT`。若已有 `SPRING_APPLICATION_JSON`，将该字段合并到现有 JSON 中。
+
+百炼按模型分别计算免费额度。GLM 可用时，向量模型仍有可能返回 `AllocationQuota.FreeTierOnly`。可在[百炼免费额度说明](https://help.aliyun.com/zh/model-studio/new-free-quota)查看额度查询与用完即停的设置方法。
+
+本机暂时无法使用云端向量模型时，可在测试环境把 `TINYRAG_EMBEDDING_PROVIDER`、`TINYRAG_SPRING_AI_EMBEDDING` 和 `TINYRAG_EMBEDDING_DIMENSIONS` 分别设为 `local`、`none` 和 `0`。该模式只用于验证流程。不同模型的向量不能混用。
+
+- **追问**。首轮直接检索。已有历史时，取当前私人会话最近 3 轮已完成的问答，每轮最多取问题 500 字和回答 800 字。模型额外调用一次，将追问改写为独立的检索问题。改写超时、空白或格式异常时回退到原问题。会话保存原始提问，历史回答仅用于理解指代。
 - **召回**。pgvector 按余弦距离精确取前 30 个候选，只搜索当前工作区已就绪且与问题向量模型、维度一致的分块。
 - **重排**。对候选计算 BM25，保留小部分向量相似度作为排序信号，最多交给模型 5 段原文。没有合格候选时直接返回资料不足。
-- **流式回答**。`/ws/chat` 首帧接收 `token`、`workspaceId` 和 `question`。服务端发送 `delta`、`references`、`done` 或 `error`。关闭连接可以停止生成。引用返回真实分块及其顺序号。
+- **流式回答**。`/ws/chat` 首帧接收 `token`、`workspaceId`、可选的 `conversationId` 和 `question`。服务端保存问题后发送 `accepted`，再逐步发送 `delta`。完整回答和引用写入后发送 `references` 与 `done`，失败时发送 `error`。关闭连接可以停止生成。
+- **会话历史**。会话、消息和每条回答所用的引用快照保存在 PostgreSQL。刷新后，问答页通过 HTTP 读取当前用户在工作区创建的会话和消息。失败或停止时保留提问和状态。
 
-问答页会话当前保存在前端内存。采用真实语义检索前，需用相同的真实 Embedding 模型重新处理旧的本地测试文档。开发代理默认连 `http://localhost:8083`。使用其他端口时，可设 `TINYRAG_DEV_BACKEND` 并将前端地址加入 `TINYRAG_CHAT_ALLOWED_ORIGINS`。
+采用真实语义检索前，需用相同的真实 Embedding 模型重新处理旧的本地测试文档。开发代理默认连 `http://localhost:8083`。使用其他端口时，可设 `TINYRAG_DEV_BACKEND` 并将前端地址加入 `TINYRAG_CHAT_ALLOWED_ORIGINS`。
 
 目前的 Compose Kafka 为开发用单 broker、单分区、单副本。`acks=all` 在该配置下不提供跨 broker 的副本保障。
 
