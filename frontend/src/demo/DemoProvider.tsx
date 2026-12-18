@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, getToken, setToken } from '../api'
+import { sendUpload, type UploadControls } from '../upload'
 import type { DemoSession, KnowledgeDocument, Workspace } from '../types'
 import { DemoContext } from './context'
 
@@ -122,13 +123,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return row.id
   }
 
-  async function uploadDocument(workspaceId: string, file: File) {
-    const form = new FormData()
-    form.append('file', file)
-    const row = await api<RemoteDocument>(`/workspaces/${workspaceId}/documents`, {
-      method: 'POST',
-      body: form,
-    })
+  async function uploadDocument(workspaceId: string, file: File, controls: UploadControls) {
+    const row = await sendUpload<RemoteDocument>(workspaceId, file, controls)
     // 重复上传会返回已有文档，按 ID 替换当前列表项。
     setDocuments((current) => [displayDocument(row), ...current.filter((item) => item.id !== row.id)])
   }

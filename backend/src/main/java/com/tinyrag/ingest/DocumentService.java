@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -30,21 +32,27 @@ import java.util.UUID;
 @Service
 public class DocumentService {
     private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
-    private static final long MAX_UPLOAD_BYTES = 10L * 1024 * 1024;
+    static final long MAX_UPLOAD_BYTES = 10L * 1024 * 1024;
 
     private final DocumentMapper documents;
     private final WorkspaceMapper workspaces;
     private final OutboxMapper outbox;
+    private final UploadObjects objects;
+    private final IngestFailureService failures;
     private final Path storageRoot;
 
     public DocumentService(
             DocumentMapper documents,
             WorkspaceMapper workspaces,
             OutboxMapper outbox,
+            UploadObjects objects,
+            IngestFailureService failures,
             @Value("${tinyrag.storage-path}") String storagePath) {
         this.documents = documents;
         this.workspaces = workspaces;
         this.outbox = outbox;
+        this.objects = objects;
+        this.failures = failures;
         this.storageRoot = Path.of(storagePath).toAbsolutePath().normalize();
     }
 
@@ -74,12 +82,17 @@ public class DocumentService {
 
         String originalName = file.getOriginalFilename();
         String name = originalName == null ? "" : Path.of(originalName).getFileName().toString();
+        return register(workspaceId, userId, name, file.getBytes(), false);
+    }
+
+    // 直传与合并共用校验、去重、事务 Outbox。调用方已在本次事务中验证工作区拥有者。
+    DocumentDto register(String workspaceId, String userId, String name, byte[] bytes, boolean remote) throws IOException {
         String kind = documentKind(name);
-        byte[] bytes = file.getBytes();
         validateContent(kind, bytes);
 
         // 去重范围限定在当前工作区，避免将其他工作区的文档关联给当前用户。
         String sha256 = sha256(bytes);
+        documents.lockUpload(workspaceId + ":" + sha256);
         DocumentRow existing = documents.byHash(workspaceId, sha256);
         if (existing != null) {
             log.debug("重复上传复用现有文档 workspaceId={} documentId={}", workspaceId, existing.id);
@@ -97,10 +110,22 @@ public class DocumentService {
         // 原文件名只用于展示，磁盘路径使用系统生成的标识。
         row.storagePath = workspaceId + "/" + row.id + "." + kind.toLowerCase(Locale.ROOT);
         row.status = "PENDING";
-        Path target = storageRoot.resolve(row.storagePath).normalize();
+        if (remote) row.storagePath = UploadObjects.PREFIX + "documents/" + row.storagePath;
+        // 文件系统与对象存储不参与数据库事务，提交失败时补偿本次写入。
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) removeFile(row);
+            }
+        });
         try {
-            Files.createDirectories(target.getParent());
-            Files.write(target, bytes);
+            if (remote) {
+                objects.put(row.storagePath.substring(UploadObjects.PREFIX.length()), bytes);
+            } else {
+                Path target = storageRoot.resolve(row.storagePath).normalize();
+                Files.createDirectories(target.getParent());
+                Files.write(target, bytes);
+            }
         } catch (IOException exception) {
             log.error("原文件保存失败 documentId={} workspaceId={} errorType={}",
                     row.id, workspaceId, exception.getClass().getSimpleName());
@@ -114,12 +139,6 @@ public class DocumentService {
         } catch (RuntimeException exception) {
             log.error("文档任务登记失败 documentId={} workspaceId={} errorType={}",
                     row.id, workspaceId, exception.getClass().getSimpleName());
-            try {
-                Files.deleteIfExists(target);
-            } catch (IOException cleanupError) {
-                log.warn("文档任务登记失败后无法清理原文件 documentId={} errorType={}",
-                        row.id, cleanupError.getClass().getSimpleName());
-            }
             throw exception;
         }
         return DocumentDto.from(row);
@@ -129,11 +148,7 @@ public class DocumentService {
     public void retry(String workspaceId, String documentId, String userId) {
         requireOwner(workspaceId, userId);
         DocumentRow row = requireDocument(workspaceId, documentId);
-        // 条件更新避免两个重试请求同时为一个失败文档创建任务。
-        if (documents.retry(row.id) != 1) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "只有失败的文档可重试");
-        }
-        outbox.enqueue(row.id, 0);
+        failures.retry(row.id, row.processingAttempt, userId);
     }
 
     @Transactional
@@ -142,16 +157,32 @@ public class DocumentService {
         DocumentRow row = requireDocument(workspaceId, documentId);
         // 数据库通过外键级联清理分块和投递记录，原文件需要单独删除。
         documents.deleteById(row.id);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                removeFile(row);
+            }
+        });
+    }
+
+    private void removeFile(DocumentRow row) {
         try {
-            Files.deleteIfExists(storageRoot.resolve(row.storagePath).normalize());
+            if (row.storagePath.startsWith(UploadObjects.PREFIX)) {
+                objects.remove(row.storagePath.substring(UploadObjects.PREFIX.length()));
+            } else {
+                Files.deleteIfExists(storageRoot.resolve(row.storagePath).normalize());
+            }
         } catch (IOException exception) {
             log.error("原文件删除失败 documentId={} workspaceId={} errorType={}",
-                    row.id, workspaceId, exception.getClass().getSimpleName());
-            throw exception;
+                    row.id, row.workspaceId, exception.getClass().getSimpleName());
         }
     }
 
-    private static String documentKind(String name) {
+    static String documentKind(String name) {
+        if (name.isBlank() || name.length() > 255 || name.contains("/") || name.contains("\\")
+                || name.codePoints().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件名无效");
+        }
         String lowerCaseName = name.toLowerCase(Locale.ROOT);
         if (lowerCaseName.endsWith(".pdf")) {
             return "PDF";
@@ -180,7 +211,7 @@ public class DocumentService {
         }
     }
 
-    private static String sha256(byte[] bytes) {
+    static String sha256(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException exception) {
@@ -202,7 +233,7 @@ public class DocumentService {
         }
     }
 
-    private void requireOwner(String workspaceId, String userId) {
+    void requireOwner(String workspaceId, String userId) {
         WorkspaceRow row = workspaces.selectById(workspaceId);
         if (row == null || !row.ownerId.equals(userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有工作区拥有者可上传或管理文档");

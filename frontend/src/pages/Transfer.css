@@ -1,0 +1,30 @@
+.transfer, .failure-list {
+  background: #fff;
+  border: 1px solid #e1e7f1;
+  border-radius: 14px;
+}
+.transfer { display: flex; align-items: center; gap: 14px; margin: 12px 0 22px; padding: 16px 20px; }
+.transfer-detail { min-width: 0; flex: 1; color: #54637b; font-size: 12px; }
+.transfer-detail strong { display: block; margin-bottom: 5px; color: #1c2434; font-size: 14px; overflow-wrap: anywhere; }
+.part-map { display: flex; gap: 4px; margin-top: 10px; }
+.part-map span { flex: 1; height: 7px; background: #e3eaf4; border-radius: 2px; }
+.part-map .saved { background: #4569df; }
+.failure-tabs, .failure-pages, .failure-title { display: flex; align-items: center; gap: 10px; }
+.failure-tabs { margin-bottom: 15px; }
+.failure-notice { margin: 12px 0; font-size: 14px; color: #334ea7; overflow-wrap: anywhere; }
+.failure-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 22px; padding: 22px; }
+.failure-row + .failure-row { border-top: 1px solid #e1e7f1; }
+.failure-title { flex-wrap: wrap; margin-bottom: 6px; font-size: 16px; overflow-wrap: anywhere; }
+.failure-title span { font-size: 12px; font-weight: 600; color: #a03825; background: #fff1ec; border-radius: 5px; padding: 3px 8px; }
+.failure-row small, .failure-row details { font-size: 12px; color: #596980; overflow-wrap: anywhere; }
+.failure-row p { margin: 10px 0 6px; color: #35445c; font-size: 14px; overflow-wrap: anywhere; }
+.failure-row details { line-height: 1.9; }
+.failure-row summary { cursor: pointer; color: #3456c3; width: fit-content; }
+.failure-action { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: 13px; }
+.failure-pages { justify-content: flex-end; margin-top: 16px; font-size: 13px; }
+@media (max-width: 650px) {
+  .failure-row { grid-template-columns: 1fr; gap: 10px; padding: 16px; }
+  .failure-action { flex-direction: row; align-items: center; }
+  .transfer { flex-wrap: wrap; gap: 10px; }
+  .transfer-detail { flex-basis: 100%; }
+}

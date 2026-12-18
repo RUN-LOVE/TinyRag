@@ -21,6 +21,7 @@ $env:SERVER_PORT = '18138'
 $env:SERVER_SERVER_HEADER = 'TinyRag-E2E'
 $env:TINYRAG_DB_URL = "jdbc:postgresql://127.0.0.1:5433/$testId"
 $env:TINYRAG_TOPIC = $testId
+$env:TINYRAG_MINIO_BUCKET = $testId.Replace('_', '-')
 $env:SPRING_KAFKA_CONSUMER_GROUP_ID = $testId
 $env:TINYRAG_STORAGE_PATH = "./$testId"
 $env:TINYRAG_INGEST_TIMEOUT_SECONDS = '8'
@@ -70,3 +71,16 @@ mvn '-Dmaven.repo.local=.\.m2' -f .\backend\pom.xml "-Dspring-boot.run.workingDi
 - 分别模拟一次 HTTP 503、连续三次 HTTP 503、首次响应延迟 12.5 秒。检查自动恢复、耗尽后手动重试及旧任务超时后的再次处理。
 
 测试只删除本轮上传的文档并注销登录令牌。账号和问答记录仍在隔离库中，便于排查。可以在本轮环境重复运行测试。结束时停止测试后端和模拟进程，按第二步输出的测试标识清理专用测试库、主题和上传目录，保留正常业务库和 Docker 卷。
+
+## 分片上传和失败回放
+
+保持上述测试服务运行，在项目根目录的新终端粘贴第二步实际生成的测试标识。测试将通过 Docker Compose 在该独立库中为临时合成账号授权，要求主主题与测试库同名，使用默认的本地 MinIO 和 Redis。
+
+```powershell
+$env:TINYRAG_TEST_DB = '<第二步输出的 tinyrag_test_ 开头的实际库名>'
+node tests/upload-failure-e2e.mjs
+```
+
+脚本校验 9 片文件在中断后只传缺片、乱序与重复提交、摘要不一致、无权访问、过期会话和并发合并。随后让模拟服务连续 3 次返回 503，检查死信投递确认与原始分区，再发起两个并发回放，核对只有一次成功且只有一份有效分块。最后通过仅含空白的 TXT 检查永久失败与旧回放失效。
+
+隔离环境清理时还要处理同名主题的 `.DLT` 和测试专属 MinIO 桶。请勿使用 `docker compose down -v` 清理测试数据，以免删除业务卷。

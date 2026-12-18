@@ -1,7 +1,8 @@
 # TinyRag 需求文档
 
-> v0.6（多轮问答、成员管理、引用定位与任务恢复）  
-> 更新于 2026-12-14  
+> v0.7（分片续传、文档死信和管理员回放）
+>
+> 更新于 2026-12-16
 > 项目周期：核心链路 14 天；新增能力预计再需 5～7 天，按单人每天 4～6 小时估算
 
 ## 1. 项目定位
@@ -33,11 +34,11 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | 模型接入 | Spring AI | 聊天模型与 Embedding 模型调用 |
 | 数据访问 | MyBatis-Plus | 业务表 CRUD；自定义 Mapper SQL 处理向量写入与检索 |
 | 数据库 | PostgreSQL + pgvector | 业务数据、处理任务、文档分块与向量 |
-| 异步处理 | Kafka，首版单 Topic、单分区、单 broker | 上传后投递文档任务，由消费者解析、切片并向量化 |
-| 限流 | Redis + Lua | 用户与系统模型的分布式请求限流 |
+| 异步处理 | Kafka，业务主题和死信主题各一个分区，单 broker | 上传后投递文档任务，终态失败通过 Outbox 投递到死信主题 |
+| 分片进度 | Redis Bitmap + Lua | 按工作区、用户和上传会话记录已保存分片。请求限流仍为后续计划 |
 | 流式通信 | WebSocket | 逐步返回回答、引用和结束状态 |
-| 文件存储 | 本地目录 | 保存上传的原始文件 |
-| 运行环境 | Docker Compose | 启动 PostgreSQL 和 Kafka；前后端按 README 本地运行 |
+| 文件存储 | 本地目录、MinIO | 直传原文件保存在本地，分片与合并后的原文保存在 MinIO |
+| 运行环境 | Docker Compose | 启动 PostgreSQL、Kafka、Redis 和 MinIO，前后端按 README 本地运行 |
 
 数据库访问统一通过 MyBatis-Plus Mapper。Spring AI 仅用于模型调用，不采用其基于 `JdbcTemplate` 的 `PgVectorStore`。模型名称、接口地址、密钥及 Embedding 维度通过配置提供；首日确定一组实际可调用的聊天与 Embedding 模型，并用真实返回值校验向量维度。
 
@@ -61,7 +62,8 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 - 上传成功即返回文档 ID。文档状态为 `PENDING → PROCESSING → READY`，失败时转为 `FAILED` 并记录可读错误信息。
 - 上传事务保存文档记录和投递记录；后台将任务发送至 Kafka。消费者完成文本提取、切片、Embedding 计算和向量入库。分块保留文档 ID、工作区 ID、顺序号及 PDF 页码或 Markdown 标题等来源信息。
 - 同一工作区内相同文件内容按 SHA-256 识别重复上传，返回已有文档或明确提示重复；重新处理同一文档时不产生重复分块。
-- 失败任务最多自动重试 2 次，之后可由用户手动重试。应用重启后能继续未完成任务，超时停留在 `PROCESSING` 的任务可恢复。
+- 大于 512 KiB 的文件在浏览器分片上传。最多并发 4 片，支持暂停、重新选文件续传、重复分片与并发合并。未完成会话保留 24 小时，合并前校验每一片和完整文件的 SHA-256。
+- 临时失败最多自动重试 2 次，超时停留在 `PROCESSING` 的任务可恢复。永久失败或预算耗尽时登记失败记录和死信。平台管理员可查看与回放，拥有者可在工作区重试同一文档。每一轮终态失败只允许一次重新排队。
 - 删除文档后，其分块和向量不可再被检索；原文件也应清理。文件清理失败须记录，供后续补偿处理。
 
 **验收：**分别上传 PDF、Markdown、TXT 并查看处理结果；重复提交处理任务后分块数不增加；删除后相同问题不再引用该文档。
@@ -153,7 +155,9 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `workspaces` | `id`、`name`、`owner_id`、`created_at` |
 | `workspace_members` | `workspace_id`、`user_id`、`role`；工作区与用户联合唯一 |
 | `documents` | `id`、`workspace_id`、`sha256`、`storage_path`、`status`、`processing_attempt`、`processing_started_at`、`retry_count`、`error_message`，工作区与哈希联合唯一 |
-| `ingest_outbox` | `id`、`document_id`、`state`、`available_at`、`published_at` |
+| `ingest_outbox` | `id`、`document_id`、`state`、`available_at`、`published_at`、`expected_attempt`、`failure_id` |
+| `upload_sessions` | 工作区、上传人、文件摘要、大小、文件名、完成文档 ID、过期时间 |
+| `ingest_failures` | 文档、领取序号、原始 Kafka 坐标、错误阶段、原因、重试次数、回放人和回放时间 |
 | `document_chunks` | `document_id`、`workspace_id`、`chunk_index`、`content`、`location`、`embedding_model`、`embedding`，文档与序号联合唯一 |
 | `chat_conversations` | `id`、`workspace_id`、`owner_id`、`title`、`updated_at` |
 | `chat_messages` | `id`、`conversation_id`、`sequence`、`role`、`status`、`content`、`created_at` |
@@ -176,6 +180,10 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `GET /api/workspaces`、`POST /api/workspaces` | 工作区列表和创建 |
 | `GET /api/workspaces/{id}/members`、`POST /api/workspaces/{id}/members`、`DELETE /api/workspaces/{id}/members/{userId}` | 成员列表、添加与移除 |
 | `GET /api/workspaces/{id}/documents`、`POST /api/workspaces/{id}/documents` | 文档列表和上传 |
+| `POST /api/workspaces/{id}/uploads`、`GET /api/workspaces/{id}/uploads/{uploadId}` | 初始化或恢复上传、查看位图进度 |
+| `PUT /api/workspaces/{id}/uploads/{uploadId}/parts/{index}` | 从 0 开始的分片编号，表单字段 file，请求头 X-Chunk-SHA256 |
+| `POST /api/workspaces/{id}/uploads/{uploadId}/complete` | 合并、校验并登记文档任务 |
+| `GET /api/admin/ingest-failures`、`POST /api/admin/ingest-failures/{failureId}/replay` | 失败记录分页查询和管理员回放 |
 | `GET /api/workspaces/{id}/documents/{documentId}`、`DELETE /api/workspaces/{id}/documents/{documentId}` | 文档状态和删除 |
 | `GET /api/workspaces/{id}/documents/{documentId}/preview` | 有权限的原文预览 |
 | `POST /api/workspaces/{id}/documents/{documentId}/retry` | 失败后重试 |
@@ -205,7 +213,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 
 ## 7. 本期不做
 
-扫描件 OCR、Word 解析、大文件分片与断点续传、Kafka 多分区和多 broker、MinIO、多模型热切换、真实支付与充值、提现、发票、WebSocket 断线续传、公开分享链接及移动端应用。后续扩展须先证明首版链路和评测结果稳定。
+扫描件 OCR、Word 解析、超过 10 MiB 的大文件、Kafka 多分区和多 broker、多模型热切换、真实支付与充值、提现、发票、WebSocket 断线续传、公开分享链接及移动端应用。
 
 ## 8. 两周里程碑
 

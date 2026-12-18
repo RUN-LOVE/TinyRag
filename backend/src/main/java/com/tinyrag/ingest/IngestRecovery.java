@@ -17,26 +17,29 @@ public class IngestRecovery {
 
     private final DocumentMapper documents;
     private final OutboxMapper outbox;
+    private final IngestFailureService failures;
     private final int timeoutSeconds;
 
-    public IngestRecovery(DocumentMapper documents, OutboxMapper outbox,
+    public IngestRecovery(DocumentMapper documents, OutboxMapper outbox, IngestFailureService failures,
                           @Value("${tinyrag.ingest.timeout-seconds}") int timeoutSeconds) {
         if (timeoutSeconds < 1) {
             throw new IllegalArgumentException("TINYRAG_INGEST_TIMEOUT_SECONDS 必须大于零");
         }
         this.documents = documents;
         this.outbox = outbox;
+        this.failures = failures;
         this.timeoutSeconds = timeoutSeconds;
     }
 
     @Transactional
-    public void failed(DocumentRow document, String reason, boolean retryable) {
+    public void failed(DocumentRow document, String stage, String reason, boolean retryable) {
         if (retryable && document.retryCount < MAX_RETRIES) {
             requeue(document);
             return;
         }
         String message = retryable ? "已自动重试 2 次。" + reason : reason;
         if (documents.failed(document.id, document.processingAttempt, message) == 1) {
+            failures.record(document.id, stage);
             log.warn("文档任务已失败 documentId={} attempt={} retries={}",
                     document.id, document.processingAttempt, document.retryCount);
         } else {
@@ -51,7 +54,7 @@ public class IngestRecovery {
         for (DocumentRow document : documents.expired(timeoutSeconds)) {
             log.warn("文档处理超时 documentId={} attempt={} timeoutSeconds={}",
                     document.id, document.processingAttempt, timeoutSeconds);
-            failed(document, "文档处理超时，请重试或联系管理员", true);
+            failed(document, "处理超时", "文档处理超时，请重试或联系管理员", true);
         }
     }
 

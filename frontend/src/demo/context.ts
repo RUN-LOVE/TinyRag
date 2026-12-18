@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { UploadControls } from '../upload'
 import type { DemoSession, KnowledgeDocument, Workspace } from '../types'
 
 export interface DemoContextValue {
@@ -8,7 +9,7 @@ export interface DemoContextValue {
   login: (email: string, password: string, registerName?: string) => Promise<DemoSession>
   logout: () => void
   createWorkspace: (name: string, description: string) => Promise<string>
-  uploadDocument: (workspaceId: string, file: File) => Promise<void>
+  uploadDocument: (workspaceId: string, file: File, controls: UploadControls) => Promise<void>
   retryDocument: (documentId: string) => Promise<void>
   deleteDocument: (documentId: string) => Promise<void>
 }

@@ -1,6 +1,7 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useState } from 'react'
+import { DocumentUploader } from './DocumentUploader'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowRight, BookOpenText, Check, Clock3, FileText, FolderOpen, MoreHorizontal, RefreshCw, Search, Trash2, UploadCloud, X } from 'lucide-react'
+import { ArrowRight, BookOpenText, Check, Clock3, FileText, FolderOpen, MoreHorizontal, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { useDemo } from '../demo/context'
 import type { KnowledgeDocument } from '../types'
 
@@ -12,7 +13,6 @@ const filters = [
   ['PROCESSING', '处理中'],
   ['FAILED', '失败'],
 ] as const
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 function DocumentStatus({ status }: { status: KnowledgeDocument['status'] }) {
   return (
@@ -25,15 +25,13 @@ function DocumentStatus({ status }: { status: KnowledgeDocument['status'] }) {
 
 export function DocumentsPage() {
   const { workspaceId = '' } = useParams()
-  const { workspaces, documents, uploadDocument, retryDocument, deleteDocument } = useDemo()
+  const { workspaces, documents, retryDocument, deleteDocument } = useDemo()
   const workspace = workspaces.find((item) => item.id === workspaceId)
   const canManage = workspace?.role === 'owner'
-  const fileInput = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'ALL' | KnowledgeDocument['status']>('ALL')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [dragging, setDragging] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeDocument | null>(null)
   const workspaceDocs = documents.filter((document) => document.workspaceId === workspaceId)
   const filtered = workspaceDocs.filter((document) => {
@@ -45,37 +43,6 @@ export function DocumentsPage() {
   const pendingCount = workspaceDocs.filter((document) => (
     document.status === 'PENDING' || document.status === 'PROCESSING'
   )).length
-
-  async function addFiles(files: FileList | File[]) {
-    setError('')
-    // 先复制 FileList。清空文件输入框后，已选文件仍可用于后续上传。
-    for (const file of Array.from(files)) {
-      if (!/\.(pdf|md|txt)$/i.test(file.name)) {
-        setError('仅支持 PDF、Markdown 和 TXT 文件')
-        continue
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setError('单个文件不能超过 10 MB')
-        continue
-      }
-      try {
-        await uploadDocument(workspaceId, file)
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : '上传失败')
-      }
-    }
-  }
-
-  function onFileChange(event: ChangeEvent<HTMLInputElement>) {
-    if (event.target.files) void addFiles(event.target.files)
-    event.target.value = ''
-  }
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    setDragging(false)
-    if (event.dataTransfer.files) void addFiles(event.dataTransfer.files)
-  }
 
   async function retry(documentId: string) {
     try {
@@ -127,34 +94,7 @@ export function DocumentsPage() {
         </Link>
       </div>
 
-      {canManage && (
-        <div
-          className={'upload-zone' + (dragging ? ' dragging' : '')}
-          onDragOver={(event) => {
-            event.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-        >
-          <div className="upload-icon"><UploadCloud size={26} /></div>
-          <div>
-            <strong>拖拽文档到这里，或点击上传</strong>
-            <p>支持 PDF / Markdown / TXT，单个文件不超过 10 MB</p>
-          </div>
-          <button className="button primary" onClick={() => fileInput.current?.click()}>
-            <UploadCloud size={16} /> 选择文件
-          </button>
-          <input
-            ref={fileInput}
-            className="visually-hidden"
-            type="file"
-            multiple
-            accept=".pdf,.md,.txt"
-            onChange={onFileChange}
-          />
-        </div>
-      )}
+      {canManage && <DocumentUploader key={workspaceId} workspaceId={workspaceId} />}
       {error && <div className="inline-alert" role="alert">{error}</div>}
 
       <div className="document-stats">

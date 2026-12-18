@@ -1,5 +1,6 @@
+import { AdminFailuresPage } from './pages/AdminFailuresPage'
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { BarChart3, BookOpenText, ChevronDown, Database, LayoutGrid, LogOut, MessageSquareText, ShieldCheck, Sparkles } from 'lucide-react'
+import { BarChart3, BookOpenText, ChevronDown, Database, LayoutGrid, LogOut, MessageSquareText, RefreshCw, Sparkles } from 'lucide-react'
 import { useDemo } from './demo/context'
 import type { Workspace } from './types'
 import { AuthPage } from './pages/AuthPage'
@@ -10,7 +11,7 @@ import { AdminEvaluationsPage } from './pages/AdminEvaluationsPage'
 
 function HomeRedirect() {
   const { session } = useDemo()
-  return <Navigate to={session?.role === 'admin' ? '/admin/evaluations' : session ? '/workspaces' : '/login'} replace />
+  return <Navigate to={session?.role === 'admin' ? '/admin/failures' : session ? '/workspaces' : '/login'} replace />
 }
 
 function RequireLogin() {
@@ -56,24 +57,40 @@ function AppShell() {
           <NavLink to={'/workspaces/' + workspaceId + '/documents'} className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}><BookOpenText size={18} /> 文档管理</NavLink>
           <NavLink to={'/workspaces/' + workspaceId + '/chat'} className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}><MessageSquareText size={18} /> 知识问答</NavLink>
         </>}
-        {session?.role === 'admin' && <><div className="sidebar-label label-spaced">管理端</div><NavLink to="/admin/evaluations" className="nav-link"><BarChart3 size={18} /> 测评管理</NavLink></>}
+        {session?.role === 'admin' && <><div className="sidebar-label label-spaced">管理端</div><NavLink to="/admin/failures" className="nav-link"><RefreshCw size={18} /> 失败任务</NavLink></>}
       </div>
       <div className="sidebar-footer"><UserCard role={workspace?.role} /></div>
     </aside>
     <main className="main-area"><div className="topbar"><span>工作空间 / {workspace?.name ?? '总览'}</span></div><Outlet /></main>
-    <nav className="mobile-nav" aria-label="移动端导航"><NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink>{workspaceId && <><NavLink to={'/workspaces/' + workspaceId + '/documents'}><BookOpenText size={19} /><span>文档</span></NavLink><NavLink to={'/workspaces/' + workspaceId + '/chat'}><MessageSquareText size={19} /><span>问答</span></NavLink></>}{session?.role === 'admin' && <NavLink to="/admin/evaluations"><BarChart3 size={19} /><span>管理端</span></NavLink>}</nav>
+    <nav className="mobile-nav" aria-label="移动端导航"><NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink>{workspaceId && <><NavLink to={'/workspaces/' + workspaceId + '/documents'}><BookOpenText size={19} /><span>文档</span></NavLink><NavLink to={'/workspaces/' + workspaceId + '/chat'}><MessageSquareText size={19} /><span>问答</span></NavLink></>}{session?.role === 'admin' && <NavLink to="/admin/failures"><BarChart3 size={19} /><span>管理端</span></NavLink>}</nav>
   </div>
 }
 
 function AdminShell() {
+  const evaluations = useLocation().pathname === '/admin/evaluations'
   return <div className="app-shell admin-shell">
     <aside className="sidebar">
       <Brand />
-      <div className="sidebar-body"><div className="sidebar-label">平台管理</div><NavLink to="/admin/evaluations" className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}><BarChart3 size={18} /> RAG 测评</NavLink><div className="admin-side-note"><ShieldCheck size={18} /><strong>管理视图</strong><span>集中查看测评结果和参与文档</span></div></div>
-      <div className="sidebar-footer"><div className="demo-caption"><span className="demo-dot" />前端演示数据</div><UserCard /></div>
+      <div className="sidebar-body">
+        <div className="sidebar-label">平台管理</div>
+        <NavLink to="/admin/failures" className="nav-link"><RefreshCw size={18} /> 失败任务</NavLink>
+        <NavLink to="/admin/evaluations" className="nav-link"><BarChart3 size={18} /> RAG 测评</NavLink>
+        <NavLink to="/workspaces" className="nav-link"><LayoutGrid size={18} /> 返回工作区</NavLink>
+      </div>
+      <div className="sidebar-footer"><UserCard /></div>
     </aside>
-    <main className="main-area"><div className="topbar"><span>管理平台 / RAG 测评</span><span className="topbar-badge"><Database size={14} /> Mock 模式</span></div><Outlet /></main>
-    <nav className="mobile-nav" aria-label="移动端导航"><NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink><NavLink to="/admin/evaluations"><BarChart3 size={19} /><span>测评管理</span></NavLink></nav>
+    <main className="main-area">
+      <div className="topbar">
+        <span>管理平台 / {evaluations ? 'RAG 测评' : '失败任务'}</span>
+        {evaluations && <span className="topbar-badge"><Database size={14} /> 演示数据</span>}
+      </div>
+      <Outlet />
+    </main>
+    <nav className="mobile-nav" aria-label="移动端导航">
+      <NavLink to="/workspaces"><LayoutGrid size={19} /><span>工作区</span></NavLink>
+      <NavLink to="/admin/failures"><RefreshCw size={19} /><span>失败任务</span></NavLink>
+      <NavLink to="/admin/evaluations"><BarChart3 size={19} /><span>测评管理</span></NavLink>
+    </nav>
   </div>
 }
 
@@ -92,7 +109,7 @@ export default function App() {
         <Route path="/workspaces/:workspaceId/documents" element={<DocumentsPage />} />
         <Route path="/workspaces/:workspaceId/chat" element={<ChatPage />} />
       </Route>
-      <Route element={<RequireAdmin />}><Route element={<AdminShell />}><Route path="/admin/evaluations" element={<AdminEvaluationsPage />} /></Route></Route>
+      <Route element={<RequireAdmin />}><Route element={<AdminShell />}><Route path="/admin/failures" element={<AdminFailuresPage />} /><Route path="/admin/evaluations" element={<AdminEvaluationsPage />} /></Route></Route>
     </Route>
     <Route path="*" element={<NotFound />} />
   </Routes></BrowserRouter>

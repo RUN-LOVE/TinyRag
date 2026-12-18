@@ -7,6 +7,20 @@ logging:
     # 重试监听器会打印第三方响应正文。业务层记录可安全显示的失败原因。
     org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: ERROR
 spring:
+  task:
+    scheduling:
+      # 分片清理的对象存储 I/O 不应阻塞 Outbox 投递和处理超时扫描。
+      pool:
+        size: 3
+  data:
+    redis:
+      host: ${TINYRAG_REDIS_HOST:127.0.0.1}
+      port: ${TINYRAG_REDIS_PORT:6381}
+      password: ${TINYRAG_REDIS_PASSWORD:}
+      timeout: 3s
+      connect-timeout: 3s
+      repositories:
+        enabled: false
   datasource:
     url: ${TINYRAG_DB_URL:jdbc:postgresql://localhost:5433/tinyrag}
     username: ${TINYRAG_DB_USER:tinyrag}
@@ -55,6 +69,11 @@ spring:
           model: ${TINYRAG_CHAT_MODEL:deepseek-v4-flash}
           max-tokens: 1024
 tinyrag:
+  minio:
+    endpoint: ${TINYRAG_MINIO_ENDPOINT:http://127.0.0.1:9010}
+    bucket: ${TINYRAG_MINIO_BUCKET:tinyrag}
+    access-key: ${TINYRAG_MINIO_ACCESS_KEY:tinyrag-local}
+    secret-key: ${TINYRAG_MINIO_SECRET_KEY:local-tinyrag-dev}
   storage-path: ${TINYRAG_STORAGE_PATH:./data/uploads}
   topic: document-ingest
   ingest:

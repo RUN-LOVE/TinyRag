@@ -78,6 +78,50 @@ CREATE TABLE IF NOT EXISTS ingest_outbox (
 CREATE INDEX IF NOT EXISTS ix_ingest_outbox_pending ON ingest_outbox(state,created_at);
 ALTER TABLE ingest_outbox ADD COLUMN IF NOT EXISTS available_at timestamptz NOT NULL DEFAULT now();
 
+-- 分片只写入 MinIO。会话绑定工作区、上传人和文件摘要，位图不能用作授权凭据。
+CREATE TABLE IF NOT EXISTS upload_sessions (
+  id varchar(36) PRIMARY KEY,
+  workspace_id varchar(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  uploader_id varchar(36) NOT NULL REFERENCES app_users(id),
+  sha256 varchar(64) NOT NULL,
+  name varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  document_id varchar(36),
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+  UNIQUE(workspace_id, uploader_id, sha256)
+);
+CREATE INDEX IF NOT EXISTS ix_upload_expiry ON upload_sessions(expires_at);
+
+-- 保存真实领取的 Kafka 坐标，超时回收时也可以追踪至原消息。
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS source_topic text;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS source_partition int;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS source_offset bigint;
+CREATE TABLE IF NOT EXISTS ingest_failures (
+  id varchar(36) PRIMARY KEY,
+  document_id varchar(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  attempt bigint NOT NULL,
+  retry_count int NOT NULL,
+  stage text NOT NULL,
+  reason text NOT NULL,
+  source_topic text,
+  source_partition int,
+  source_offset bigint,
+  failed_at timestamptz NOT NULL DEFAULT now(),
+  replayed_at timestamptz,
+  replayed_by varchar(36),
+  UNIQUE(document_id, attempt)
+);
+CREATE INDEX IF NOT EXISTS ix_ingest_failures_time ON ingest_failures(failed_at DESC);
+-- 旧版已失败的文档也允许从管理端重试。历史任务没有原始 Kafka 坐标，不伪造死信。
+INSERT INTO ingest_failures(id, document_id, attempt, retry_count, stage, reason)
+SELECT gen_random_uuid()::text, id, processing_attempt, retry_count, '历史任务',
+       coalesce(error_message, '旧版文档处理失败')
+FROM documents WHERE status='FAILED' AND source_topic IS NULL
+ON CONFLICT (document_id, attempt) DO NOTHING;
+ALTER TABLE ingest_outbox ADD COLUMN IF NOT EXISTS failure_id varchar(36) REFERENCES ingest_failures(id) ON DELETE CASCADE;
+ALTER TABLE ingest_outbox ADD COLUMN IF NOT EXISTS expected_attempt bigint;
+CREATE UNIQUE INDEX IF NOT EXISTS ix_failure_event ON ingest_outbox(failure_id) WHERE failure_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS chat_conversations (
   id varchar(36) PRIMARY KEY,
   workspace_id varchar(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

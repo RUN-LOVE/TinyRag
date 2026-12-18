@@ -12,7 +12,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  if (session) return <Navigate to={session.role === 'admin' ? '/admin/evaluations' : '/workspaces'} replace />
+  if (session) return <Navigate to={session.role === 'admin' ? '/admin/failures' : '/workspaces'} replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -21,8 +21,8 @@ export function AuthPage({ register = false }: { register?: boolean }) {
     setError('')
     setBusy(true)
     try {
-      await login(email, password, register ? name.trim() : undefined)
-      navigate('/workspaces')
+      const user = await login(email, password, register ? name.trim() : undefined)
+      navigate(user.role === 'admin' ? '/admin/failures' : '/workspaces')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '登录失败')
     } finally {

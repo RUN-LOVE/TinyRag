@@ -8,4 +8,7 @@ public class OutboxRow {
     @TableId public String id;
     public String documentId;
     public String state;
+    public Long expectedAttempt;
+    public String failureId;
+    public Integer sourcePartition;
 }
