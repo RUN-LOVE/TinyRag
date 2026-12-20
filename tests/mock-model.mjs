@@ -75,6 +75,7 @@ function completion(input) {
   stats.answers = (stats.answers ?? 0) + 1
   // 未收到正确来源、上下文不完整时，不让用例靠固定答案通过。
   if (!sources[0]?.excerpt.includes(id + ' index')) return ['未收到预期文档']
+  if (question.includes(id + ' eval-refuse')) return ['当前知识库没有足够依据回答这个问题。']
   if (question.includes(id + ' context-error')) return ['[999]']
   if (question.includes(id + ' context-check')) {
     // 只返回是否匹配，不把历史正文发回客户端。

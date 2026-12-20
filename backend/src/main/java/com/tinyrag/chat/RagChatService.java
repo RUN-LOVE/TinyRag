@@ -30,7 +30,7 @@ class RagChatService {
     private static final Logger log = LoggerFactory.getLogger(RagChatService.class);
     private static final int MAX_QUERY_CHARS = 2_000;
     private static final Duration REWRITE_TIMEOUT = Duration.ofSeconds(12);
-    private static final String NO_EVIDENCE = "当前知识库没有足够依据回答这个问题。";
+    static final String NO_EVIDENCE = "当前知识库没有足够依据回答这个问题。";
     private static final String REWRITE_PROMPT = """
             将 question 转换为一个独立的知识库检索问题。仅用 history 补全追问中的指代和省略的主题。
             若问题已完整、主题已变化或无法确定指代，原样返回 question。保留原语言、专有名词、数字和限制条件。
@@ -109,11 +109,24 @@ class RagChatService {
     }
 
     private Flux<ChatEvent> generate(ChatModel model, ChatHistory.Turn turn, List<Reference> references) {
+        return generate(model, turn.question().content(), turn.context(), references);
+    }
+
+    boolean modelAvailable() {
+        return credentialsConfigured && chatModels.getIfAvailable() != null;
+    }
+
+    // 测评复用线上提示词、流式解析与引用过滤，不创建用户会话，也不传入标准答案。
+    Flux<ChatEvent> evaluate(String question, List<ChunkCandidate> candidates) {
+        return generate(chatModels.getObject(), question, List.of(), toReferences(candidates));
+    }
+
+    private Flux<ChatEvent> generate(ChatModel model, String question, List<PastTurn> history, List<Reference> references) {
         if (references.isEmpty()) {
             return noEvidence();
         }
         CitationStream citations = new CitationStream(references);
-        QuestionEvidence evidence = new QuestionEvidence(turn.question().content(), turn.context(), references);
+        QuestionEvidence evidence = new QuestionEvidence(question, history, references);
         return model.stream(buildPrompt(SYSTEM_PROMPT, evidence))
                 .map(RagChatService::responseText)
                 .filter(text -> !text.isEmpty())

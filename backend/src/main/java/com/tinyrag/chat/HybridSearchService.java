@@ -15,9 +15,9 @@ import java.util.concurrent.TimeUnit;
 @Service
 class HybridSearchService {
     private static final Logger log = LoggerFactory.getLogger(HybridSearchService.class);
-    private static final int RECALL_LIMIT = 30;
-    private static final int ANSWER_LIMIT = 5;
-    private static final double MIN_SIMILARITY = 0.25;
+    static final int RECALL_LIMIT = 30;
+    static final int ANSWER_LIMIT = 5;
+    static final double MIN_SIMILARITY = 0.25;
 
     private final WorkspaceMapper workspaces;
     private final ChunkMapper chunks;
@@ -41,6 +41,13 @@ class HybridSearchService {
     }
 
     List<ChunkCandidate> search(String workspaceId, String userId, String question) {
+        return trace(workspaceId, userId, question).ranked();
+    }
+
+    record Trace(List<Bm25Ranker.Ranked> scores, List<ChunkCandidate> ranked, int dimensions) {}
+
+    // 同一次向量请求同时给出初排和线上重排，避免因重复请求引入差异。
+    Trace trace(String workspaceId, String userId, String question) {
         long startedAt = System.nanoTime();
         VectorizedDocument query;
         try {
@@ -53,9 +60,10 @@ class HybridSearchService {
 
         List<ChunkCandidate> nearest = chunks.nearest(
                 workspaceId, userId, query.modelId(), query.dimensions(), query.chunks().getFirst().vector(), RECALL_LIMIT);
-        List<ChunkCandidate> ranked = ranker.rerank(question, nearest, ANSWER_LIMIT, MIN_SIMILARITY);
+        List<Bm25Ranker.Ranked> scores = ranker.scored(question, nearest);
+        List<ChunkCandidate> ranked = ranker.select(scores, ANSWER_LIMIT, MIN_SIMILARITY);
         log.info("混合检索完成 workspaceId={} knnCount={} resultCount={} elapsedMs={}",
                 workspaceId, nearest.size(), ranked.size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt));
-        return ranked;
+        return new Trace(scores, ranked, query.dimensions());
     }
 }

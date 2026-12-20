@@ -190,6 +190,7 @@ TinyRag 是面向小型研发团队的文档问答系统。成员在工作区上
 | `GET /api/workspaces/{id}/conversations`、`POST /api/workspaces/{id}/conversations` | 会话列表和创建 |
 | `GET /api/workspaces/{id}/conversations/{conversationId}/messages` | 历史消息 |
 | `/ws/chat` | 登录用户提问，流式返回回答和引用 |
+| `POST /api/admin/evaluations` | 平台管理员通过脚本提交异步测评，仅允许自己拥有的工作区 |
 | `GET /api/admin/evaluations`、`GET /api/admin/evaluations/{runId}` | 平台管理员查看测评列表与详情 |
 | `GET /api/admin/evaluations/{runId}/cases`、`GET /api/admin/evaluations/{runId}/documents` | 逐题结果与参与文档快照 |
 | `GET /api/admin/evaluations/{runId}/export` | 导出本轮报告 |

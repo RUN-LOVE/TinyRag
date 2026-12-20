@@ -67,6 +67,31 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding_model text;
 ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS location text;
 CREATE INDEX IF NOT EXISTS ix_document_chunks_workspace_model ON document_chunks(workspace_id, embedding_model);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS indexed_at timestamptz;
+
+-- 评测保留当时的题集、配置和文档快照。删除或重新索引原文档不会改变历史成绩。
+CREATE TABLE IF NOT EXISTS evaluation_runs (
+  id varchar(36) PRIMARY KEY,
+  actor_id varchar(36) NOT NULL,
+  workspace_id varchar(36) NOT NULL,
+  status varchar(12) NOT NULL CHECK (status IN ('QUEUED','RUNNING','COMPLETED','PARTIAL','FAILED')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  error_message text,
+  config jsonb NOT NULL,
+  questions jsonb NOT NULL,
+  summary jsonb
+);
+CREATE INDEX IF NOT EXISTS ix_evaluation_created ON evaluation_runs(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_evaluation_active ON evaluation_runs(workspace_id)
+  WHERE status IN ('QUEUED','RUNNING');
+CREATE TABLE IF NOT EXISTS evaluation_results (
+  run_id varchar(36) REFERENCES evaluation_runs(id) ON DELETE CASCADE,
+  position int NOT NULL,
+  result jsonb NOT NULL,
+  PRIMARY KEY (run_id, position)
+);
 
 CREATE TABLE IF NOT EXISTS ingest_outbox (
   id varchar(36) PRIMARY KEY,

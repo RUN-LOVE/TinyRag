@@ -34,7 +34,7 @@ public interface DocumentMapper extends BaseMapper<DocumentRow> {
 
     @Update("""
             UPDATE documents
-            SET status='READY', chunk_count=#{chunkCount}, processing_started_at=NULL, error_message=NULL
+            SET status='READY', chunk_count=#{chunkCount}, processing_started_at=NULL, error_message=NULL, indexed_at=now()
             WHERE id=#{id} AND status='PROCESSING' AND processing_attempt=#{attempt}
             """)
     int ready(@Param("id") String id, @Param("attempt") long attempt, @Param("chunkCount") int chunkCount);

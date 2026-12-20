@@ -63,34 +63,3 @@ export interface Conversation {
   createdAt: string
   updatedAt: string
 }
-
-export interface EvaluationCase {
-  id: string
-  question: string
-  expected: string
-  retrieved: string
-  result: 'PASS' | 'FAIL'
-  type: '有答案' | '无答案'
-  note: string
-}
-
-export interface EvaluationRun {
-  id: string
-  name: string
-  workspace: string
-  dataset: string
-  createdAt: string
-  status: 'COMPLETED' | 'RUNNING'
-  questions: number
-  hitAt5: number
-  refusalRate: number
-  citationRate: number
-  hitCount: number
-  answerableCount: number
-  refusalCount: number
-  noAnswerCount: number
-  citationCorrectCount: number
-  citationCheckedCount: number
-  documents: { id: string; name: string; type: string; version: string; hash: string; chunks: number; updatedAt: string }[]
-  cases: EvaluationCase[]
-}

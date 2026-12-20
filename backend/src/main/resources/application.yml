@@ -9,9 +9,9 @@ logging:
 spring:
   task:
     scheduling:
-      # 分片清理的对象存储 I/O 不应阻塞 Outbox 投递和处理超时扫描。
+      # 为离线测评预留一个线程，避免模型等待挤占入库恢复和 Outbox 投递。
       pool:
-        size: 3
+        size: 4
   data:
     redis:
       host: ${TINYRAG_REDIS_HOST:127.0.0.1}

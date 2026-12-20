@@ -82,7 +82,7 @@ function AdminShell() {
     <main className="main-area">
       <div className="topbar">
         <span>管理平台 / {evaluations ? 'RAG 测评' : '失败任务'}</span>
-        {evaluations && <span className="topbar-badge"><Database size={14} /> 演示数据</span>}
+        {evaluations && <span className="topbar-badge"><Database size={14} /> 历史快照</span>}
       </div>
       <Outlet />
     </main>

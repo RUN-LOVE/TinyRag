@@ -1,0 +1,652 @@
+[
+  {
+    "id": "1",
+    "scene": "事实查询",
+    "question": "缓存穿透的解决方案有哪些？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "缓存空值"
+      },
+      {
+        "document": "redis.txt",
+        "quote": "全量合法 ID"
+      }
+    ]
+  },
+  {
+    "id": "2",
+    "scene": "事实查询",
+    "question": "缓存击穿的推荐解决方案是什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "互斥锁"
+      }
+    ]
+  },
+  {
+    "id": "3",
+    "scene": "事实查询",
+    "question": "布隆过滤器有什么缺点？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "不支持删除元素"
+      }
+    ]
+  },
+  {
+    "id": "4",
+    "scene": "事实查询",
+    "question": "缓存雪崩的解决方案是什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "过期时间加随机偏移量"
+      }
+    ]
+  },
+  {
+    "id": "5",
+    "scene": "事实查询",
+    "question": "缓存和数据库的一致性推荐用什么模式？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "先更新数据库再删除缓存"
+      }
+    ]
+  },
+  {
+    "id": "6",
+    "scene": "事实查询",
+    "question": "延迟双删策略是什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "间隔 500 毫秒"
+      }
+    ]
+  },
+  {
+    "id": "7",
+    "scene": "事实查询",
+    "question": "Redisson 看门狗机制是怎么工作的？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "每 10 秒续一次"
+      }
+    ]
+  },
+  {
+    "id": "8",
+    "scene": "事实查询",
+    "question": "文档切分时块太大或太小分别有什么问题？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "低于 200 字符"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "超过 1000 字符"
+      }
+    ]
+  },
+  {
+    "id": "9",
+    "scene": "事实查询",
+    "question": "为什么引入混合检索？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "纯向量检索的弱点"
+      }
+    ]
+  },
+  {
+    "id": "10",
+    "scene": "事实查询",
+    "question": "重排序模型一般对多少个候选执行？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "只对 top 20"
+      }
+    ]
+  },
+  {
+    "id": "11",
+    "scene": "事实查询",
+    "question": "检索层的评测指标有哪些？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "命中率 Hit@K"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "正确块排名倒数"
+      }
+    ]
+  },
+  {
+    "id": "12",
+    "scene": "事实查询",
+    "question": "为什么上传接口要用消息队列异步处理？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "用消息队列把上传和三阶段处理解耦"
+      }
+    ]
+  },
+  {
+    "id": "13",
+    "scene": "事实查询",
+    "question": "Kafka 怎么保证同一文档的处理消息有序？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "以文档 ID 作为消息的 key"
+      }
+    ]
+  },
+  {
+    "id": "14",
+    "scene": "事实查询",
+    "question": "消息积压的常见原因和处理方式有哪些？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "积压的常见原因和处理"
+      }
+    ]
+  },
+  {
+    "id": "15",
+    "scene": "事实查询",
+    "question": "向量化后的块写入 Elasticsearch 时怎么防止重复写入？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "文档 ID 加块序号作为唯一 ID"
+      }
+    ]
+  },
+  {
+    "id": "16",
+    "scene": "口语化提问",
+    "question": "好多恶意请求查一个根本不存在的用户，把数据库打挂了怎么办？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "全量合法 ID"
+      },
+      {
+        "document": "redis.txt",
+        "quote": "缓存空值"
+      }
+    ]
+  },
+  {
+    "id": "17",
+    "scene": "口语化提问",
+    "question": "一个大热点数据突然过期，瞬间好多请求全砸到数据库了咋办？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "互斥锁"
+      }
+    ]
+  },
+  {
+    "id": "18",
+    "scene": "口语化提问",
+    "question": "文件太大上传要等半天，有办法让用户不用干等吗？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "用消息队列把上传和三阶段处理解耦"
+      }
+    ]
+  },
+  {
+    "id": "19",
+    "scene": "口语化提问",
+    "question": "检索的时候想找一个具体的报错码，但是搜出来都是语义相近的其他内容，怎么办？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "纯向量检索的弱点"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "用 BM25 重打分"
+      }
+    ]
+  },
+  {
+    "id": "20",
+    "scene": "口语化提问",
+    "question": "缓存里存的东西和数据库里的对不上了，怎么保证它们一致？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "先更新数据库再删除缓存"
+      }
+    ]
+  },
+  {
+    "id": "21",
+    "scene": "口语化提问",
+    "question": "消息处理失败了，一直重试也不是办法，最后该咋办？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "重试仍失败的消息路由到死信队列"
+      }
+    ]
+  },
+  {
+    "id": "22",
+    "scene": "口语化提问",
+    "question": "怎么把一篇长文档切成小块效果比较好？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "优先在段落标题处切"
+      }
+    ]
+  },
+  {
+    "id": "23",
+    "scene": "口语化提问",
+    "question": "好多人同时抢一把锁，代码该怎么写才不会出乱子？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "释放锁时用 Lua 脚本"
+      }
+    ]
+  },
+  {
+    "id": "24",
+    "scene": "精确关键词",
+    "question": "CACHE_DESERIALIZE_FAIL 是什么错误？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "CACHE_DESERIALIZE_FAIL"
+      }
+    ]
+  },
+  {
+    "id": "25",
+    "scene": "精确关键词",
+    "question": "错误码 4021 代表什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "获取分布式锁超时，错误码 4021"
+      }
+    ]
+  },
+  {
+    "id": "26",
+    "scene": "精确关键词",
+    "question": "CACHE_BLOOM_FILTER_MISS 错误码是多少？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "CACHE_BLOOM_FILTER_MISS"
+      }
+    ]
+  },
+  {
+    "id": "27",
+    "scene": "精确关键词",
+    "question": "RETRIEVAL_TIMEOUT 的超时阈值是多少？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "RETRIEVAL_TIMEOUT"
+      }
+    ]
+  },
+  {
+    "id": "28",
+    "scene": "精确关键词",
+    "question": "EMBEDDING_DIM_MISMATCH 一般是什么原因导致的？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "EMBEDDING_DIM_MISMATCH"
+      }
+    ]
+  },
+  {
+    "id": "29",
+    "scene": "精确关键词",
+    "question": "错误码 4301 是什么问题？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "错误码 4301"
+      }
+    ]
+  },
+  {
+    "id": "30",
+    "scene": "精确关键词",
+    "question": "MSG_KEY_MISSING 错误在什么情况下会发生？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "MSG_KEY_MISSING"
+      }
+    ]
+  },
+  {
+    "id": "31",
+    "scene": "精确关键词",
+    "question": "MSG_IDEMPOTENT_CONFLICT 表示什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "MSG_IDEMPOTENT_CONFLICT"
+      }
+    ]
+  },
+  {
+    "id": "32",
+    "scene": "精确关键词",
+    "question": "bge-reranker 是用来做什么的？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "bge-reranker"
+      }
+    ]
+  },
+  {
+    "id": "33",
+    "scene": "综合分析",
+    "question": "文档切分应该多大？固定切分和语义切分怎么选？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "推荐 500 字符一块"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "优先在段落标题处切"
+      }
+    ]
+  },
+  {
+    "id": "34",
+    "scene": "综合分析",
+    "question": "块写入 ES 的唯一 ID 是怎么设计的？和 Kafka 的分区键设计有什么共同思路？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "文档 ID 加块序号作为唯一 ID"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "以文档 ID 作为消息的 key"
+      }
+    ]
+  },
+  {
+    "id": "35",
+    "scene": "综合分析",
+    "question": "上传接口异步化之后，如果向量化服务挂了，整条链路会怎么样？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "用消息队列把上传和三阶段处理解耦"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "下游服务临时不可用"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "重试仍失败的消息路由到死信队列"
+      }
+    ]
+  },
+  {
+    "id": "36",
+    "scene": "综合分析",
+    "question": "要搭一套 RAG 检索，切分、检索、重排序三个环节分别要注意什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "优先在段落标题处切"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "用 BM25 重打分"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "重排序模型对召回"
+      }
+    ]
+  },
+  {
+    "id": "37",
+    "scene": "综合分析",
+    "question": "幂等设计在文档处理链路里体现在哪几个地方？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "幂等生产者"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "文档 ID 加版本号"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "文档 ID 加块序号作为唯一 ID"
+      }
+    ]
+  },
+  {
+    "id": "38",
+    "scene": "综合分析",
+    "question": "Redis 里的锁和 Kafka 里的幂等键，分别在防什么问题？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "释放锁时用 Lua 脚本"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "文档 ID 加版本号"
+      }
+    ]
+  },
+  {
+    "id": "39",
+    "scene": "综合分析",
+    "question": "缓存和消息队列都提到了重试，两者的重试策略有什么区别？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "重试 3 次仍失败"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "最多重试 4 次"
+      }
+    ]
+  },
+  {
+    "id": "40",
+    "scene": "综合分析",
+    "question": "从上传到能被检索到，一个文档要经过哪些处理步骤？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "文档解析、向量化、索引构建"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "切分（chunking）"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "向量化完成的块写入 Elasticsearch"
+      }
+    ]
+  },
+  {
+    "id": "41",
+    "scene": "拒答",
+    "question": "Kafka 和 RabbitMQ 应该怎么选型？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "42",
+    "scene": "拒答",
+    "question": "公司年假有几天？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "43",
+    "scene": "拒答",
+    "question": "Spring Cloud Gateway 怎么配置限流？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "44",
+    "scene": "拒答",
+    "question": "MySQL 的 InnoDB 索引结构是什么样的？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "45",
+    "scene": "拒答",
+    "question": "红烧肉怎么做？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "46",
+    "scene": "拒答",
+    "question": "出差住宿超标了怎么办？",
+    "answerable": false,
+    "evidence": []
+  },
+  {
+    "id": "47",
+    "scene": "长尾细节",
+    "question": "BM25 的 k1 和 b 参数分别控制什么？一般取多少？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "rag.txt",
+        "quote": "k1 控制词频饱和度"
+      },
+      {
+        "document": "rag.txt",
+        "quote": "控制文档长度归一化"
+      }
+    ]
+  },
+  {
+    "id": "48",
+    "scene": "长尾细节",
+    "question": "死信队列的分区数应该怎么设置？为什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "相同分区数，保证重放时顺序一致"
+      }
+    ]
+  },
+  {
+    "id": "49",
+    "scene": "长尾细节",
+    "question": "ES 索引刷新间隔调大有什么收益和代价？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "queue.txt",
+        "quote": "索引刷新间隔"
+      },
+      {
+        "document": "queue.txt",
+        "quote": "检索可见性延迟"
+      }
+    ]
+  },
+  {
+    "id": "50",
+    "scene": "长尾细节",
+    "question": "逻辑过期方案和互斥锁方案对比，各自的优缺点是什么？",
+    "answerable": true,
+    "evidence": [
+      {
+        "document": "redis.txt",
+        "quote": "互斥锁"
+      },
+      {
+        "document": "redis.txt",
+        "quote": "短暂返回旧数据"
+      }
+    ]
+  }
+]

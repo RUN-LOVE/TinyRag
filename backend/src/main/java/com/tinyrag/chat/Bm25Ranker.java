@@ -17,10 +17,31 @@ class Bm25Ranker {
     private static final Pattern TERM_RUN = Pattern.compile("\\p{IsHan}+|[\\p{L}\\p{Nd}&&[^\\p{IsHan}]]+");
     private static final double K1 = 1.2;
     private static final double LENGTH_WEIGHT = 0.75;
-    private static final double VECTOR_WEIGHT = 0.2;
+    static final double VECTOR_WEIGHT = 0.2;
 
     List<ChunkCandidate> rerank(
             String question, List<ChunkCandidate> candidates, int topK, double minSimilarity) {
+        return select(scored(question, candidates), topK, minSimilarity);
+    }
+
+    List<ChunkCandidate> select(List<Ranked> scores, int topK, double minSimilarity) {
+        return scores.stream()
+                .filter(candidate -> candidate.bm25() > 0 || candidate.chunk().similarity() >= minSimilarity)
+                .sorted(Comparator.comparingDouble(Ranked::combinedScore).reversed())
+                .limit(topK)
+                .map(Ranked::chunk)
+                .toList();
+    }
+
+    // 评测基线用工作区内全部合格分块计算 IDF，不借用向量召回结果。
+    List<Ranked> lexical(String question, List<ChunkCandidate> corpus, int topK) {
+        return scored(question, corpus).stream()
+                .filter(row -> row.bm25() > 0)
+                .sorted(Comparator.comparingDouble(Ranked::bm25).reversed())
+                .limit(topK).toList();
+    }
+
+    List<Ranked> scored(String question, List<ChunkCandidate> candidates) {
         if (candidates.isEmpty()) {
             return List.of();
         }
@@ -30,13 +51,9 @@ class Bm25Ranker {
         double averageLength = Math.max(1, analyzed.stream().mapToInt(CandidateTerms::length).average().orElse(1));
         Map<String, Double> inverseFrequency = idf(queryTerms, analyzed);
 
-        // BM25 统计只使用本次 KNN 候选。将 BM25 压到 0 到 1 后保留少量向量相关度。
+        // IDF 按传入集合计算。线上传 KNN 候选，词法基线传全库分块。
         return analyzed.stream()
                 .map(candidate -> new Ranked(candidate.chunk(), score(candidate, inverseFrequency, averageLength)))
-                .filter(candidate -> candidate.bm25() > 0 || candidate.chunk().similarity() >= minSimilarity)
-                .sorted(Comparator.comparingDouble(Ranked::combinedScore).reversed())
-                .limit(topK)
-                .map(Ranked::chunk)
                 .toList();
     }
 
@@ -87,7 +104,7 @@ class Bm25Ranker {
     private record CandidateTerms(ChunkCandidate chunk, Map<String, Integer> counts, int length) {
     }
 
-    private record Ranked(ChunkCandidate chunk, double bm25) {
+    record Ranked(ChunkCandidate chunk, double bm25) {
         double combinedScore() {
             return bm25 / (1 + bm25) + VECTOR_WEIGHT * Math.max(0, chunk.similarity());
         }
